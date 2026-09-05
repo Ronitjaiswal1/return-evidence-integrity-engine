@@ -325,6 +325,106 @@ metadata / image-integrity indicators. Current state:
   embeddings, pgvector, any real Layer-2 semantic-analyzer implementation for claim/evidence
   consistency, and any real pretrained model for digital evidence integrity. See `TODO.md`.
 
+## Phase 2E-A update — Evaluation Protocol & Frozen Holdout
+
+Established the project's evaluation FOUNDATION -- a hand-curated scenario dataset, a frozen
+held-out split, a reusable measurement harness, and a metrics/report layer -- deliberately BEFORE
+any risk-aggregation or decision threshold gets tuned. No aggregator, Evidence Integrity Score,
+LOW/MEDIUM/HIGH tier, or financial model was implemented this phase; see "What's still NOT built"
+below and `TODO.md` Phase 2E-B.
+
+- **New top-level package, `backend/evaluation/`** (sibling to `app/` and `tests/`, run as
+  `python -m evaluation.run` from `backend/`), deliberately NOT inside `app/` -- this is
+  measurement tooling that consumes the application's service layer, not application code itself.
+- **Data provenance is explicit and enforced by the schema, not just prose.** `evaluation/schema.py`
+  defines `DataSource` (`DEMO_SYNTHETIC` / `REAL_EXTERNAL` / `HELD_OUT_EVALUATION`) and every one of
+  this project's 26 evaluation cases is tagged `DEMO_SYNTHETIC` -- there is no real, labeled
+  return-fraud dataset for this project (see `ARCHITECTURE.md` Section 11), and this phase does not
+  pretend otherwise anywhere in code, docs, or the generated report.
+- **Dataset (`evaluation/dataset.py`): 26 hand-authored scenarios -- 16 development, 10 frozen
+  holdout.** Every category from the task brief is represented (clean legitimate, reused evidence
+  [exact + recompressed], SKU mismatch, claim/evidence mismatch, digital-integrity anomaly,
+  insufficient evidence), plus explicit hard negatives (legitimate uniform recompression, different
+  lighting, minor crop, EXIF-free legitimate photos, a legitimately-repeated reference image,
+  visually similar different products, a screenshot-like image, an EXIF-only metadata modification).
+  Every case's evidence is deterministically RENDERED from a small parameter set
+  (`EvidenceFixtureSpec` -- a seed, a JPEG quality, a SKU, or a reference to another case), never
+  stored as a raw binary file, so the dataset is fully reproducible from source.
+- **Labels describe evidence conditions, never customer intent.** No case, field, or enum value
+  anywhere in `evaluation/schema.py` says "fraudulent_customer," "malicious_customer," or
+  "criminal" -- tested explicitly (`test_no_case_uses_a_customer_intent_label`).
+- **Freeze mechanism (`evaluation/manifest.py` + `evaluation/frozen_holdout_manifest.json`):** the
+  frozen-holdout split's canonical JSON manifest is committed to the repo, and its SHA-256
+  (`d866c993652f124988147a8470e94cb49a25951a236b5d7d90e2929dbc9af02d`, computed from the actual
+  manifest content, never invented) is recorded as `FROZEN_HOLDOUT_MANIFEST_SHA256`. A dedicated
+  test suite (`tests/evaluation/test_manifest_freeze.py`) recomputes the hash from the live
+  `FROZEN_HOLDOUT_CASES` Python source on every test run and asserts it matches both the recorded
+  constant and the committed file byte-for-byte -- any future edit to a frozen case, even one field,
+  fails CI until a deliberate re-freeze (`python -m evaluation.manifest --write`, review the diff,
+  paste in the new hash, bump `DATASET_VERSION`) is performed. A tamper-detection test
+  (`test_manifest_hash_changes_if_a_case_field_is_tampered_with`) proves the mechanism actually
+  detects change rather than trivially always matching.
+- **Harness (`evaluation/harness.py`) runs the real pipeline, nothing mocked.** Every case goes
+  through the exact same `claim_service.create_claim` -> `evidence_service.upload_evidence` ->
+  `analysis_service.run_analysis` path the live API uses. Each case runs in its OWN fresh, isolated
+  in-memory database (a deliberate design choice, documented in the module docstring): since the
+  evidence-reuse signal is intentionally tolerant of resize/recompression/lighting/crop, running
+  every case in one shared database would make cases silently cross-contaminate each other's reuse
+  results depending on list order. Cases that need genuine reuse-history context declare it
+  explicitly via `EvaluationCase.prior_case_ids`, replayed into that case's own isolated database
+  before its own evidence is uploaded.
+- **Metrics (`evaluation/metrics.py`) are scoped to what each signal actually claims.** Two
+  complementary measures per signal: a broad "scenario match rate" (does the actual status fall
+  within the case's documented expected condition, including cases where the design itself accepts
+  more than one status as correct) and, only for cases with an unambiguous single-status
+  expectation, binary precision/recall/false-positive-rate/specificity via a documented per-signal
+  flag/no-flag/abstain classification (`SIGNAL_FLAG_RULES`). `baseline_evidence_quality` has no
+  binary metrics (it is a usability score, not a risk flag) -- reported via coverage/insufficient
+  -rate only. Every ratio with a zero denominator reports the literal string `"NOT_AVAILABLE"`,
+  never a fabricated 0.0 or 1.0 (verified in `tests/evaluation/test_metrics.py`).
+- **A real, honest finding the evaluation immediately surfaced:** every one of this project's 5 demo
+  catalog reference images (flat colors, hard geometric edges -- see `app/catalog/fixtures.py`)
+  triggers `MANIPULATION_INDICATORS` under `digital_evidence_integrity` (confirmed empirically while
+  building this dataset -- see RISK_REGISTER.md DEI-2). This is not a fair test of that signal (it
+  was built and calibrated against photographic evidence), so catalog-derived cases leave that
+  signal's expectation unset (excluded from its coverage) rather than being forced into a metric the
+  fixture type cannot fairly support -- except one deliberate case (`DEV-015`, a screenshot-like
+  fixture) kept with a real "should be clean" expectation specifically so the report surfaces this
+  limitation as an observed mismatch rather than hiding it. The development-split report shows
+  exactly this: `digital_evidence_integrity` scenario match rate 7/8 (87.5%), with `DEV-015` named
+  as the one mismatch.
+- **Two real dataset bugs caught and fixed by this phase's own leakage tests, before commit:** (1)
+  a frozen-holdout case (`HOLD-002`) and a development case (`DEV-014`) both rendered
+  byte-identical catalog-image evidence (same SKU, same default JPEG quality) -- fixed by giving
+  each catalog-derived case an explicit, distinct quality value; (2) two `TINY` (20x20px)
+  fixtures in different splits were byte-identical since the fixture took no parameters -- fixed by
+  giving `TINY` an optional seed that varies its fill shade. Both are exactly the kind of accidental
+  cross-split leakage `tests/evaluation/test_dataset_split.py`'s
+  `test_no_duplicate_rendered_evidence_bytes_across_splits_except_declared_hard_negatives` exists to
+  catch, and did catch, on the first run.
+- **Reproducibility verified, not assumed:** running `python -m evaluation.run` twice in two
+  completely separate temporary databases produces byte-identical JSON output (aside from the
+  generation timestamp) -- verified in
+  `tests/evaluation/test_harness_determinism.py::test_evaluation_run_is_deterministic_across_two_runs`.
+- **Report (`evaluation/results/latest.json` + `latest.md`):** dataset version, per-split scenario
+  -label counts, per-signal coverage/scenario-match-rate/confusion-matrix/insufficient-evidence-rate
+  /abstention-rate/binary-flag-metrics, an illustrative (explicitly labeled ASSUMPTION-based, not
+  validated) false-positive claim-value figure per signal, a methodology statement, and a
+  limitations list -- regenerated by every `python -m evaluation.run` invocation, committed as the
+  latest known-good run.
+- **No frontend changes this phase** -- evaluation reporting is backend/CLI-only, per the task
+  brief; the frontend's existing 5-signal display is untouched and its full test suite still passes
+  unchanged.
+- **Tests:** 224 backend tests pass (174 from Phase 1-2D, unchanged in behavior, + 50 new covering
+  dataset schema validation, split separation and leakage detection, manifest freeze integrity and
+  tamper detection, metrics edge cases including `NOT_AVAILABLE`, and harness determinism). 7
+  frontend tests pass (unchanged).
+- **What's still NOT built:** risk aggregation, an Evidence Integrity Score, LOW/MEDIUM/HIGH
+  tiering, the ₹ financial model, authentication/multi-tenancy, embeddings, pgvector, any real
+  Layer-2 semantic-analyzer or manipulation-detection model. This phase's evaluation dataset
+  (26 cases) is explicitly a foundation, not a statistically powered benchmark -- see
+  `evaluation/report.py`'s `LIMITATIONS_STATEMENT` and `TODO.md` Phase 2E-B.
+
 The original audit content follows unchanged, as the historical record of the pre-Phase-1 state.
 
 ---

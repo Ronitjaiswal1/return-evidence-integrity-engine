@@ -1,0 +1,206 @@
+# Return Evidence Integrity Engine -- Evaluation Report
+
+Generated: 2026-09-05T18:11:57.106673+00:00
+Dataset version: `eval-v1`
+
+## Methodology
+
+All data in this report is DEMO/SYNTHETIC (see evaluation/schema.py's DataSource enum) -- deterministically generated, hand-curated evidence-integrity scenarios, not real merchant data and not real-world labeled return-fraud ground truth. No such dataset exists for this project (see ARCHITECTURE.md Section 11). Every metric below measures whether a SIGNAL's output matches this project's own documented, narrow claim for that signal on a CONTROLLED scenario -- e.g. whether the digital-evidence-integrity signal reports MANIPULATION_INDICATORS on a controlled splice fixture. No metric here measures, or may be cited as measuring, whether a customer committed return fraud. The frozen-holdout split (see evaluation/manifest.py) was never touched while any signal's thresholds were being chosen -- those thresholds were fixed in Phases 1 through 2D, before this evaluation protocol existed, using only hand-inspection of a handful of ad hoc fixtures documented in each phase's own PROJECT_STATE.md section; this phase's frozen holdout was authored afterward specifically so no future threshold change can be tuned against it.
+
+## Dataset
+
+- Development scenarios: 16
+- Frozen holdout scenarios: 10
+- Freeze date: 2026-09-05
+- Frozen holdout manifest SHA-256 (recorded): `d866c993652f124988147a8470e94cb49a25951a236b5d7d90e2929dbc9af02d`
+- Frozen holdout manifest SHA-256 (computed now): `d866c993652f124988147a8470e94cb49a25951a236b5d7d90e2929dbc9af02d`
+- Frozen holdout integrity: **INTACT**
+
+Scenario-label counts:
+
+| Scenario label | Development | Frozen holdout |
+|---|---|---|
+| CLEAN_LEGITIMATE | 3 | 2 |
+| REUSED_EVIDENCE_EXACT | 1 | 1 |
+| REUSED_EVIDENCE_RECOMPRESSED | 1 | 0 |
+| SKU_MISMATCH | 1 | 1 |
+| CLAIM_EVIDENCE_MISMATCH | 1 | 1 |
+| DIGITAL_INTEGRITY_ANOMALY | 1 | 1 |
+| INSUFFICIENT_EVIDENCE | 1 | 1 |
+| HARD_NEGATIVE | 7 | 3 |
+
+## Development split results (16 cases)
+
+### `baseline_evidence_quality`
+
+- Coverage (cases with a documented expectation for this signal): 1.0000 (16/16)
+- Scenario match rate (actual status within documented expectation): 1.0000 (16/16)
+- Insufficient-evidence rate: 0.0625
+- Abstention rate (deliberate ask-a-human status): 0.0000
+- Error rate: 0.0000
+
+Confusion matrix (expected label -> actual status counts):
+
+- `BASELINE_ONLY` -> BASELINE_ONLY=15
+- `INSUFFICIENT_EVIDENCE` -> INSUFFICIENT_EVIDENCE=1
+
+### `evidence_reuse`
+
+- Coverage (cases with a documented expectation for this signal): 1.0000 (16/16)
+- Scenario match rate (actual status within documented expectation): 1.0000 (16/16)
+- Insufficient-evidence rate: 0.0000
+- Abstention rate (deliberate ask-a-human status): 0.0000
+- Error rate: 0.0000
+- Binary flag metrics (from 15 unambiguously-labeled cases): precision=1.0000, recall=1.0000, false_positive_rate=0.0000, specificity=1.0000
+  - Confusion counts: TP=2, FP=0, TN=13, FN=0
+
+Confusion matrix (expected label -> actual status counts):
+
+- `HIGH_SIMILARITY_REUSE` -> HIGH_SIMILARITY_REUSE=2
+- `NO_PRIOR_MATCH` -> NO_PRIOR_MATCH=13
+- `POSSIBLE_REUSE|HIGH_SIMILARITY_REUSE` -> HIGH_SIMILARITY_REUSE=1
+
+### `sku_consistency`
+
+- Coverage (cases with a documented expectation for this signal): 1.0000 (16/16)
+- Scenario match rate (actual status within documented expectation): 1.0000 (16/16)
+- Insufficient-evidence rate: 0.5000
+- Abstention rate (deliberate ask-a-human status): 0.0625
+- Error rate: 0.0000
+- Binary flag metrics (from 7 unambiguously-labeled cases): precision=1.0000, recall=1.0000, false_positive_rate=0.0000, specificity=1.0000
+  - Confusion counts: TP=2, FP=0, TN=5, FN=0
+
+Confusion matrix (expected label -> actual status counts):
+
+- `INSUFFICIENT_EVIDENCE` -> INSUFFICIENT_EVIDENCE=8
+- `SKU_MATCH` -> SKU_MATCH=5
+- `SKU_MISMATCH` -> SKU_MISMATCH=2
+- `SKU_REVIEW` -> SKU_REVIEW=1
+
+### `claim_evidence_consistency`
+
+- Coverage (cases with a documented expectation for this signal): 1.0000 (16/16)
+- Scenario match rate (actual status within documented expectation): 1.0000 (16/16)
+- Insufficient-evidence rate: 0.3125
+- Abstention rate (deliberate ask-a-human status): 0.4375
+- Error rate: 0.0000
+- Binary flag metrics (from 4 unambiguously-labeled cases): precision=1.0000, recall=1.0000, false_positive_rate=0.0000, specificity=1.0000
+  - Confusion counts: TP=1, FP=0, TN=3, FN=0
+
+Confusion matrix (expected label -> actual status counts):
+
+- `CLAIM_CONSISTENT` -> CLAIM_CONSISTENT=3
+- `CLAIM_EVIDENCE_MISMATCH` -> CLAIM_EVIDENCE_MISMATCH=1
+- `CLAIM_REVIEW` -> CLAIM_REVIEW=4
+- `CLAIM_REVIEW|CLAIM_CONSISTENT` -> CLAIM_REVIEW=3
+- `INSUFFICIENT_EVIDENCE` -> INSUFFICIENT_EVIDENCE=5
+
+### `digital_evidence_integrity`
+
+- Coverage (cases with a documented expectation for this signal): 0.5000 (8/16)
+- Scenario match rate (actual status within documented expectation): 0.8750 (7/8)
+  - Mismatched cases: DEV-015
+- Insufficient-evidence rate: 0.0625
+- Abstention rate (deliberate ask-a-human status): 0.0000
+- Error rate: 0.0000
+- Binary flag metrics (from 6 unambiguously-labeled cases): precision=0.5000, recall=1.0000, false_positive_rate=0.2000, specificity=0.8000
+  - Confusion counts: TP=1, FP=1, TN=4, FN=0
+  - False-positive cases: DEV-015
+  - Observed false-positive claim value at risk (illustrative, ASSUMPTION-based, not a validated cost model): INR 2000.0000
+
+Confusion matrix (expected label -> actual status counts):
+
+- `INSUFFICIENT_EVIDENCE` -> INSUFFICIENT_EVIDENCE=1
+- `MANIPULATION_INDICATORS` -> MANIPULATION_INDICATORS=1
+- `NO_INTEGRITY_CONCERN` -> MANIPULATION_INDICATORS=1, NO_INTEGRITY_CONCERN=4
+- `NO_INTEGRITY_CONCERN|INTEGRITY_REVIEW` -> NO_INTEGRITY_CONCERN=1
+
+## Frozen holdout split results (10 cases)
+
+### `baseline_evidence_quality`
+
+- Coverage (cases with a documented expectation for this signal): 1.0000 (10/10)
+- Scenario match rate (actual status within documented expectation): 1.0000 (10/10)
+- Insufficient-evidence rate: 0.1000
+- Abstention rate (deliberate ask-a-human status): 0.0000
+- Error rate: 0.0000
+
+Confusion matrix (expected label -> actual status counts):
+
+- `BASELINE_ONLY` -> BASELINE_ONLY=9
+- `INSUFFICIENT_EVIDENCE` -> INSUFFICIENT_EVIDENCE=1
+
+### `evidence_reuse`
+
+- Coverage (cases with a documented expectation for this signal): 1.0000 (10/10)
+- Scenario match rate (actual status within documented expectation): 1.0000 (10/10)
+- Insufficient-evidence rate: 0.0000
+- Abstention rate (deliberate ask-a-human status): 0.0000
+- Error rate: 0.0000
+- Binary flag metrics (from 10 unambiguously-labeled cases): precision=1.0000, recall=1.0000, false_positive_rate=0.0000, specificity=1.0000
+  - Confusion counts: TP=2, FP=0, TN=8, FN=0
+
+Confusion matrix (expected label -> actual status counts):
+
+- `HIGH_SIMILARITY_REUSE` -> HIGH_SIMILARITY_REUSE=2
+- `NO_PRIOR_MATCH` -> NO_PRIOR_MATCH=8
+
+### `sku_consistency`
+
+- Coverage (cases with a documented expectation for this signal): 1.0000 (10/10)
+- Scenario match rate (actual status within documented expectation): 1.0000 (10/10)
+- Insufficient-evidence rate: 0.5000
+- Abstention rate (deliberate ask-a-human status): 0.1000
+- Error rate: 0.0000
+- Binary flag metrics (from 4 unambiguously-labeled cases): precision=1.0000, recall=1.0000, false_positive_rate=0.0000, specificity=1.0000
+  - Confusion counts: TP=2, FP=0, TN=2, FN=0
+
+Confusion matrix (expected label -> actual status counts):
+
+- `INSUFFICIENT_EVIDENCE` -> INSUFFICIENT_EVIDENCE=5
+- `SKU_MATCH` -> SKU_MATCH=2
+- `SKU_MISMATCH` -> SKU_MISMATCH=2
+- `SKU_REVIEW` -> SKU_REVIEW=1
+
+### `claim_evidence_consistency`
+
+- Coverage (cases with a documented expectation for this signal): 1.0000 (10/10)
+- Scenario match rate (actual status within documented expectation): 1.0000 (10/10)
+- Insufficient-evidence rate: 0.3000
+- Abstention rate (deliberate ask-a-human status): 0.6000
+- Error rate: 0.0000
+- Binary flag metrics (from 1 unambiguously-labeled cases): precision=1.0000, recall=1.0000, false_positive_rate=NOT_AVAILABLE, specificity=NOT_AVAILABLE
+  - Confusion counts: TP=1, FP=0, TN=0, FN=0
+
+Confusion matrix (expected label -> actual status counts):
+
+- `CLAIM_EVIDENCE_MISMATCH` -> CLAIM_EVIDENCE_MISMATCH=1
+- `CLAIM_REVIEW` -> CLAIM_REVIEW=4
+- `CLAIM_REVIEW|CLAIM_CONSISTENT` -> CLAIM_REVIEW=2
+- `INSUFFICIENT_EVIDENCE` -> INSUFFICIENT_EVIDENCE=3
+
+### `digital_evidence_integrity`
+
+- Coverage (cases with a documented expectation for this signal): 0.5000 (5/10)
+- Scenario match rate (actual status within documented expectation): 1.0000 (5/5)
+- Insufficient-evidence rate: 0.1000
+- Abstention rate (deliberate ask-a-human status): 0.0000
+- Error rate: 0.0000
+- Binary flag metrics (from 3 unambiguously-labeled cases): precision=1.0000, recall=1.0000, false_positive_rate=0.0000, specificity=1.0000
+  - Confusion counts: TP=1, FP=0, TN=2, FN=0
+
+Confusion matrix (expected label -> actual status counts):
+
+- `INSUFFICIENT_EVIDENCE` -> INSUFFICIENT_EVIDENCE=1
+- `MANIPULATION_INDICATORS` -> MANIPULATION_INDICATORS=1
+- `NO_INTEGRITY_CONCERN` -> NO_INTEGRITY_CONCERN=2
+- `NO_INTEGRITY_CONCERN|INTEGRITY_REVIEW` -> NO_INTEGRITY_CONCERN=1
+
+## Limitations
+
+- No real-world return-fraud ground truth exists for this project; every case here is synthetic and 'true by construction' (we know what we built it to look like), never 'true because it reflects real customer behavior.'
+- 26 hand-authored scenarios (16 development + 10 frozen holdout) is enough to sanity-check each signal's designed behavior on the cases it was built for, not enough for a statistically powered precision/recall estimate -- every ratio below should be read alongside its N, not in isolation.
+- A signal's 'scenario match rate' or binary precision/recall measures agreement with THIS PROJECT'S OWN documented expected behavior, not agreement with any external or real-world label.
+- The demo product catalog's flat-color, hard-edge reference images are a documented false-positive trigger for the digital-evidence-integrity signal (see RISK_REGISTER.md DEI-2) -- cases whose evidence is catalog-derived leave that signal unscored (labeled UNLABELED / not counted toward its coverage) rather than being forced into a metric the fixture type cannot fairly support. One case (DEV-015) deliberately keeps a real expectation on a similarly-affected fixture specifically to surface this as an observed finding -- see that case's mismatch in the digital_evidence_integrity confusion matrix below.
+- This phase does not implement risk aggregation, an Evidence Integrity Score, or LOW/MEDIUM/HIGH tiering -- there is no combined-system metric to report, by design (see TODO.md Phase 2E-B).
+- The false-positive claim-value figures below are illustrative only, built from an assumed `claim_value_inr` per case, not an observed or validated financial figure -- the actual expected-loss/exposure methodology is explicitly future work (Phase 2E-B / financial model).

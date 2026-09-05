@@ -178,12 +178,61 @@ phase progresses; don't let it drift from what's actually merged.
       (`MANIPULATION_INDICATORS`, concern score 0.68), and an undersized image
       (`INSUFFICIENT_EVIDENCE`); full UI flow screenshotted showing all five signal cards together
 
-## Phase 2E (proposed next) — Risk Aggregation & Evidence Integrity Score — NOT STARTED
+## Phase 2E-A — Evaluation Protocol Foundation — DONE (this commit)
+
+- [x] `backend/evaluation/` package: dataset schema (`schema.py`), deterministic fixture rendering
+      (`fixtures.py`), the dataset itself (`dataset.py` -- 16 development + 10 frozen holdout
+      scenarios), the freeze mechanism (`manifest.py` + committed `frozen_holdout_manifest.json`),
+      the harness (`harness.py`, running the real service-layer pipeline against an isolated
+      in-memory DB per case), metrics (`metrics.py`), the report builder (`report.py`), and the
+      `python -m evaluation.run` CLI entrypoint
+- [x] Every case explicitly tagged `DataSource.DEMO_SYNTHETIC` -- no real return-fraud dataset
+      exists for this project, and nothing in this phase claims otherwise
+- [x] Frozen-holdout split hash-verified: `FROZEN_HOLDOUT_MANIFEST_SHA256` in `evaluation/manifest.py`
+      is computed from the actual committed manifest, re-checked on every test run
+      (`tests/evaluation/test_manifest_freeze.py`), with a tamper-detection test proving the check
+      is real
+- [x] Leakage protections: no duplicate case_id across splits, no cross-split `prior_case_ids`/
+      `source_case_id` references, no accidental byte-identical evidence across splits -- this last
+      check caught two real dataset bugs (a catalog-image case and a tiny-image case each
+      colliding across splits) before commit; both fixed, re-frozen, and now covered by regression
+      tests (`tests/evaluation/test_dataset_split.py`)
+- [x] Metrics scoped to what each signal actually claims: scenario match rate (broad, accepts
+      design-documented multi-status expectations) plus binary precision/recall/false-positive-rate/
+      specificity (narrow, only from unambiguous single-status expectations) per signal, with
+      confusion matrices, coverage, insufficient-evidence rate, and abstention rate. Every
+      zero-denominator ratio reports `"NOT_AVAILABLE"`, never a fabricated number
+      (`tests/evaluation/test_metrics.py`)
+- [x] An illustrative, explicitly-labeled-as-ASSUMPTION false-positive claim-value aggregation per
+      signal (`claim_value_inr` on each case) -- schema support only, not a validated financial
+      model (that remains Phase 2E-B)
+- [x] A real, honest finding surfaced on the very first run: the demo catalog's flat-color,
+      hard-edge reference images trigger `digital_evidence_integrity`'s `MANIPULATION_INDICATORS`
+      100% of the time (see RISK_REGISTER.md DEI-2) -- catalog-derived cases are excluded from that
+      signal's scored coverage for this reason, except one deliberate case kept in to surface the
+      limitation as an observed mismatch rather than hide it
+- [x] Reproducibility verified: two independent `python -m evaluation.run` invocations (separate
+      temp databases) produce byte-identical JSON output aside from the timestamp
+      (`tests/evaluation/test_harness_determinism.py`)
+- [x] Backend tests: 224 passing (174 from Phase 1-2D, unchanged in behavior, + 50 new). 7 frontend
+      tests passing (unchanged -- no frontend changes this phase, per the task brief)
+- [x] Explicitly did NOT implement: risk aggregation, an Evidence Integrity Score, LOW/MEDIUM/HIGH
+      tiering, the ₹ financial model, or an evaluation dashboard -- see Phase 2E-B below
+
+## Phase 2E-B (proposed next) — Risk Aggregation & Evidence Integrity Score — NOT STARTED
 
 - [ ] Risk aggregation: confidence-weighted combination of all four signals → Evidence Integrity
       Score + LOW/MEDIUM/HIGH tier → AUTO APPROVE / MANUAL REVIEW / HOLD action mapping
-      (`ARCHITECTURE.md` §1.2, §5.5) — all four named signals now exist; this is the first phase
-      where combining them into one score is actually in scope
+      (`ARCHITECTURE.md` §1.2, §5.5) — all four named signals now exist, and Phase 2E-A's evaluation
+      harness now exists to measure the result — this is the first phase where combining signals
+      into one score, and measuring that combination, is actually in scope
+- [ ] Wire the evaluation harness's frozen holdout into a real, reported evaluation of the
+      aggregator once it exists — Phase 2E-A's holdout was authored and frozen specifically to give
+      this a clean, untouched benchmark to run against
+- [ ] Expand the evaluation dataset (still just 26 hand-authored scenarios) with more cases once
+      real usage patterns or additional hard negatives are identified — always adding to
+      `DEVELOPMENT_CASES` first; any addition to `FROZEN_HOLDOUT_CASES` requires the deliberate
+      re-freeze procedure in `evaluation/manifest.py`, not a routine edit
 - [ ] Explanation/decision surface: a merchant-facing summary that cites which specific signals
       drove the aggregate tier, building on each signal's existing per-signal explanation text
 - [ ] Financial model: ₹ exposure + expected loss/savings formulas (`ARCHITECTURE.md` §12)
@@ -280,3 +329,8 @@ phase progresses; don't let it drift from what's actually merged.
   list, not general free-text understanding — claims phrased differently fall back to the coarse
   category mapping
 - No pagination on `GET /api/claims` (fine at demo volume, not at real volume)
+- The evaluation dataset (`backend/evaluation/`) is 26 hand-authored, demo/synthetic scenarios --
+  enough to sanity-check each signal's designed behavior, not a statistically powered benchmark and
+  not real-world fraud ground truth (no such dataset exists for this project). No risk aggregation,
+  Evidence Integrity Score, or LOW/MEDIUM/HIGH tier exists yet for the evaluation harness to measure
+  end-to-end — see Phase 2E-B above

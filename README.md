@@ -4,15 +4,17 @@ A defensive merchant risk system for evaluating return/refund evidence. See `ARC
 the full design, `PROJECT_STATE.md` for the current build status, `IMPLEMENTATION_PLAN.md` for the
 phased build order, and `RISK_REGISTER.md` for tracked risks.
 
-**Current status: Phase 2D.** Five real signals are implemented end-to-end — a baseline
+**Current status: Phase 2E-A.** Five real signals are implemented end-to-end — a baseline
 evidence-quality check (sharpness + resolution), a digital evidence integrity check (forensic +
 metadata indicators of possible manipulation), an evidence-reuse (recycling) check
 (perceptual-hash similarity against previously submitted evidence), a product/SKU consistency
 check (visual similarity against a small demo product catalog), and a claim/evidence consistency
 check (does the evidence support the stated return reason). All four signals named in
-`ARCHITECTURE.md` now exist. Risk aggregation, the LOW/MEDIUM/HIGH tier, and the ₹ financial model
-described in `ARCHITECTURE.md` are **not yet built**. Nothing in this codebase claims to detect
-fraud yet — see `TODO.md` for exactly what remains.
+`ARCHITECTURE.md` now exist, and a frozen evaluation protocol (see "Evaluation Methodology" below)
+now measures each of them against a hand-curated scenario dataset. Risk aggregation, the
+LOW/MEDIUM/HIGH tier, and the ₹ financial model described in `ARCHITECTURE.md` are **not yet
+built**. Nothing in this codebase claims to detect fraud yet — see `TODO.md` for exactly what
+remains.
 
 ## What works right now
 
@@ -213,11 +215,70 @@ Or manually, via the API: create a claim with a `claim_reason_category` (and opt
 signal in the response — its `raw_signals.claim_category` shows which taxonomy bucket the claim was
 mapped to.
 
+## Evaluation Methodology
+
+**All evaluation data in this repository is controlled/demo/synthetic.** `backend/evaluation/`
+holds a small, hand-curated scenario dataset (26 cases: 16 development + 10 frozen holdout), a
+harness that runs every implemented signal through the real service-layer pipeline against it, and
+a metrics/report layer — established specifically to give risk-aggregation thresholds (Phase
+2E-B+) something honest to be measured against, before any of those thresholds get tuned.
+
+**This is not real-world fraud ground truth, and never claims to be.** No labeled return-fraud
+dataset exists for this project (see `ARCHITECTURE.md` Section 11) — every case is deterministically
+generated from a small parameter set (a numpy seed, a JPEG quality, a demo-catalog SKU), tagged
+`DataSource.DEMO_SYNTHETIC`, and "true by construction" (we know what we built it to look like),
+never "true because it reflects real customer behavior." Every metric this harness produces measures
+whether a signal's output matches this project's own documented, narrow design claim on a controlled
+scenario — e.g. whether `digital_evidence_integrity` reports `MANIPULATION_INDICATORS` on a
+controlled splice fixture — never whether a customer committed fraud.
+
+**A frozen holdout exists and is hash-verified.** The 10 frozen-holdout cases were never touched
+while any signal's thresholds were chosen (those were all fixed in Phases 1–2D, before this
+protocol existed) and are now frozen going forward: a committed manifest
+(`backend/evaluation/frozen_holdout_manifest.json`) and a recorded SHA-256
+(`FROZEN_HOLDOUT_MANIFEST_SHA256` in `backend/evaluation/manifest.py`) are re-checked on every test
+run, so any future edit to a frozen case — even one field — fails CI until a deliberate, reviewed
+re-freeze is performed.
+
+**Metrics are honest about what they can and can't say.** Each signal gets a "scenario match rate"
+(does its output fall within the documented expected condition) plus, where the labels genuinely
+support it, binary precision/recall/false-positive-rate/specificity and a full confusion matrix.
+Any ratio with no labeled cases to compute it from is reported as the literal string
+`"NOT_AVAILABLE"`, never a fabricated number. The evaluation immediately surfaced a real, honest
+finding on its first run: the demo catalog's flat-color reference images trigger a false
+`MANIPULATION_INDICATORS` on `digital_evidence_integrity` (a known, documented limitation — see
+`RISK_REGISTER.md` DEI-2) — the report shows this as an observed mismatch rather than hiding it.
+
+**Future production validation requires real labeled merchant data**, which does not exist for this
+project and is not assumed. Everything in this section stays scoped to "does the pipeline do what
+we built it to do," per `ARCHITECTURE.md` Section 11 — never "does it generalize to real-world
+fraud."
+
+### Running the evaluation
+
+```bash
+cd backend && source .venv/bin/activate
+python -m evaluation.run
+```
+
+Writes `evaluation/results/latest.json` and `latest.md`. Requires no external services or network
+access (an in-memory SQLite database is created fresh per case). Re-running against an unchanged
+repository produces byte-identical output (aside from the timestamp) — verified in
+`tests/evaluation/test_harness_determinism.py`.
+
+```bash
+pytest tests/evaluation/ -v
+```
+
+runs the evaluation-specific test suite (schema validation, split-leakage detection, manifest
+freeze/tamper-detection, metrics edge cases, harness determinism).
+
 ## Repository layout
 
 ```
-backend/    FastAPI application (Phase 2D API + 5 signals + demo catalog + tests)
-frontend/   React + Vite dashboard (Phase 2D UI + tests)
+backend/    FastAPI application (Phase 2E-A API + 5 signals + demo catalog + evaluation + tests)
+backend/evaluation/  Frozen evaluation protocol: dataset, harness, metrics, report (see above)
+frontend/   React + Vite dashboard (Phase 2D UI + tests, unchanged this phase)
 ARCHITECTURE.md, PROJECT_STATE.md, IMPLEMENTATION_PLAN.md, RISK_REGISTER.md
 ```
 
@@ -265,7 +326,7 @@ file-based routing actually becomes useful.
 
 ## Running tests
 
-Backend (174 tests: unit + API):
+Backend (224 tests: unit + API + evaluation):
 
 ```bash
 cd backend
@@ -302,6 +363,10 @@ npm test
   (legible evidence) or `INSUFFICIENT_EVIDENCE` (illegible evidence) rather than a fabricated
   verdict, and its `MISSING_PART`/`EMPTY_PACKAGE` classification depends on a small, English-only
   keyword list applied to free-text claim reasons.
+- Its evaluation protocol (`backend/evaluation/`) is 26 hand-authored, demo/synthetic scenarios —
+  enough to sanity-check each signal's own documented design claim, not a statistically powered
+  benchmark and not real-world fraud ground truth (no such dataset exists for this project). It does
+  not evaluate any aggregate/combined system behavior, because no aggregator exists yet.
 
 All of the above are later-phase work per `ARCHITECTURE.md` and `IMPLEMENTATION_PLAN.md`. The five
 signals that exist (`baseline_evidence_quality`, `digital_evidence_integrity`, `evidence_reuse`,

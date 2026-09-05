@@ -1,0 +1,240 @@
+"""
+Evaluation report builder -- Phase 2E-A.
+
+Produces one machine-readable (`dict`, dumped as JSON) and one
+human-readable (Markdown) report from a harness run over the development
+and frozen-holdout splits. Every section is explicit about data provenance
+(see `evaluation.schema.DataSource`) and every metric that cannot be
+meaningfully computed is reported as the literal string "NOT_AVAILABLE" --
+see `metrics.py`'s module docstring for why.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from evaluation.dataset import DATASET_VERSION, DEVELOPMENT_CASES, FROZEN_HOLDOUT_CASES
+from evaluation.harness import CaseRunResult
+from evaluation.manifest import FREEZE_DATE, FROZEN_HOLDOUT_MANIFEST_SHA256, compute_manifest_hash, frozen_holdout_manifest
+from evaluation.metrics import ALL_SIGNALS, SCORED_SIGNALS, NOT_AVAILABLE, SignalMetrics, compute_all_signal_metrics
+from evaluation.schema import ScenarioLabel
+
+METHODOLOGY_STATEMENT = (
+    "All data in this report is DEMO/SYNTHETIC (see evaluation/schema.py's DataSource enum) -- "
+    "deterministically generated, hand-curated evidence-integrity scenarios, not real merchant "
+    "data and not real-world labeled return-fraud ground truth. No such dataset exists for this "
+    "project (see ARCHITECTURE.md Section 11). Every metric below measures whether a SIGNAL's "
+    "output matches this project's own documented, narrow claim for that signal on a CONTROLLED "
+    "scenario -- e.g. whether the digital-evidence-integrity signal reports "
+    "MANIPULATION_INDICATORS on a controlled splice fixture. No metric here measures, or may be "
+    "cited as measuring, whether a customer committed return fraud. The frozen-holdout split "
+    "(see evaluation/manifest.py) was never touched while any signal's thresholds were being "
+    "chosen -- those thresholds were fixed in Phases 1 through 2D, before this evaluation "
+    "protocol existed, using only hand-inspection of a handful of ad hoc fixtures documented in "
+    "each phase's own PROJECT_STATE.md section; this phase's frozen holdout was authored "
+    "afterward specifically so no future threshold change can be tuned against it."
+)
+
+LIMITATIONS_STATEMENT = [
+    "No real-world return-fraud ground truth exists for this project; every case here is "
+    "synthetic and 'true by construction' (we know what we built it to look like), never "
+    "'true because it reflects real customer behavior.'",
+    "26 hand-authored scenarios (16 development + 10 frozen holdout) is enough to sanity-check "
+    "each signal's designed behavior on the cases it was built for, not enough for a "
+    "statistically powered precision/recall estimate -- every ratio below should be read "
+    "alongside its N, not in isolation.",
+    "A signal's 'scenario match rate' or binary precision/recall measures agreement with THIS "
+    "PROJECT'S OWN documented expected behavior, not agreement with any external or real-world "
+    "label.",
+    "The demo product catalog's flat-color, hard-edge reference images are a documented "
+    "false-positive trigger for the digital-evidence-integrity signal (see RISK_REGISTER.md "
+    "DEI-2) -- cases whose evidence is catalog-derived leave that signal unscored (labeled "
+    "UNLABELED / not counted toward its coverage) rather than being forced into a metric the "
+    "fixture type cannot fairly support. One case (DEV-015) deliberately keeps a real expectation "
+    "on a similarly-affected fixture specifically to surface this as an observed finding -- see "
+    "that case's mismatch in the digital_evidence_integrity confusion matrix below.",
+    "This phase does not implement risk aggregation, an Evidence Integrity Score, or "
+    "LOW/MEDIUM/HIGH tiering -- there is no combined-system metric to report, by design (see "
+    "TODO.md Phase 2E-B).",
+    "The false-positive claim-value figures below are illustrative only, built from an assumed "
+    "`claim_value_inr` per case, not an observed or validated financial figure -- the actual "
+    "expected-loss/exposure methodology is explicitly future work (Phase 2E-B / financial model).",
+]
+
+
+def _signal_metrics_to_dict(metrics: SignalMetrics) -> dict:
+    return {
+        "signal_name": metrics.signal_name,
+        "total_cases": metrics.total_cases,
+        "labeled_cases": metrics.labeled_cases,
+        "scenario_match_rate": metrics.scenario_match_rate,
+        "scenario_matches": metrics.scenario_matches,
+        "scenario_mismatches": metrics.scenario_mismatches,
+        "mismatched_case_ids": metrics.mismatched_case_ids,
+        "confusion_matrix": metrics.confusion_matrix,
+        "coverage": metrics.coverage,
+        "insufficient_evidence_rate": metrics.insufficient_evidence_rate,
+        "abstention_rate": metrics.abstention_rate,
+        "error_rate": metrics.error_rate,
+        "binary_flag_metrics": {
+            "binary_labeled_cases": metrics.binary_labeled_cases,
+            "true_positives": metrics.true_positives,
+            "false_positives": metrics.false_positives,
+            "true_negatives": metrics.true_negatives,
+            "false_negatives": metrics.false_negatives,
+            "precision": metrics.precision,
+            "recall": metrics.recall,
+            "false_positive_rate": metrics.false_positive_rate,
+            "specificity": metrics.specificity,
+            "false_positive_case_ids": metrics.false_positive_case_ids,
+            "observed_false_positive_claim_value_inr": metrics.observed_false_positive_claim_value_inr,
+        },
+    }
+
+
+def build_report(
+    dev_results: list[CaseRunResult], holdout_results: list[CaseRunResult]
+) -> dict:
+    dev_metrics = compute_all_signal_metrics(dev_results)
+    holdout_metrics = compute_all_signal_metrics(holdout_results)
+
+    live_holdout_manifest = frozen_holdout_manifest()
+    live_hash = compute_manifest_hash(live_holdout_manifest)
+    freeze_intact = live_hash == FROZEN_HOLDOUT_MANIFEST_SHA256
+
+    scenario_label_counts = {
+        "development": _label_counts(DEVELOPMENT_CASES),
+        "frozen_holdout": _label_counts(FROZEN_HOLDOUT_CASES),
+    }
+
+    return {
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "dataset": {
+            "dataset_version": DATASET_VERSION,
+            "development_case_count": len(DEVELOPMENT_CASES),
+            "frozen_holdout_case_count": len(FROZEN_HOLDOUT_CASES),
+            "scenario_label_counts": scenario_label_counts,
+            "freeze_date": FREEZE_DATE,
+            "frozen_holdout_manifest_sha256_recorded": FROZEN_HOLDOUT_MANIFEST_SHA256,
+            "frozen_holdout_manifest_sha256_computed_now": live_hash,
+            "frozen_holdout_integrity_intact": freeze_intact,
+        },
+        "methodology": METHODOLOGY_STATEMENT,
+        "signals_evaluated": list(ALL_SIGNALS),
+        "signals_with_binary_flag_metrics": list(SCORED_SIGNALS),
+        "development": {
+            "case_count": len(dev_results),
+            "metrics": {name: _signal_metrics_to_dict(m) for name, m in dev_metrics.items()},
+            "harness_errors": [r.case.case_id for r in dev_results if r.error],
+        },
+        "frozen_holdout": {
+            "case_count": len(holdout_results),
+            "metrics": {name: _signal_metrics_to_dict(m) for name, m in holdout_metrics.items()},
+            "harness_errors": [r.case.case_id for r in holdout_results if r.error],
+        },
+        "limitations": LIMITATIONS_STATEMENT,
+    }
+
+
+def _label_counts(cases) -> dict[str, int]:
+    counts: dict[str, int] = {label.value: 0 for label in ScenarioLabel}
+    for case in cases:
+        counts[case.scenario_label.value] += 1
+    return counts
+
+
+def _fmt(value) -> str:
+    if value == NOT_AVAILABLE:
+        return NOT_AVAILABLE
+    if isinstance(value, float):
+        return f"{value:.4f}"
+    return str(value)
+
+
+def render_markdown(report: dict) -> str:
+    lines: list[str] = []
+    lines.append("# Return Evidence Integrity Engine -- Evaluation Report")
+    lines.append("")
+    lines.append(f"Generated: {report['generated_at_utc']}")
+    lines.append(f"Dataset version: `{report['dataset']['dataset_version']}`")
+    lines.append("")
+    lines.append("## Methodology")
+    lines.append("")
+    lines.append(report["methodology"])
+    lines.append("")
+    lines.append("## Dataset")
+    lines.append("")
+    lines.append(f"- Development scenarios: {report['dataset']['development_case_count']}")
+    lines.append(f"- Frozen holdout scenarios: {report['dataset']['frozen_holdout_case_count']}")
+    lines.append(f"- Freeze date: {report['dataset']['freeze_date']}")
+    lines.append(f"- Frozen holdout manifest SHA-256 (recorded): `{report['dataset']['frozen_holdout_manifest_sha256_recorded']}`")
+    lines.append(f"- Frozen holdout manifest SHA-256 (computed now): `{report['dataset']['frozen_holdout_manifest_sha256_computed_now']}`")
+    integrity = "INTACT" if report["dataset"]["frozen_holdout_integrity_intact"] else "*** MISMATCH -- HOLDOUT WAS MODIFIED ***"
+    lines.append(f"- Frozen holdout integrity: **{integrity}**")
+    lines.append("")
+    lines.append("Scenario-label counts:")
+    lines.append("")
+    lines.append("| Scenario label | Development | Frozen holdout |")
+    lines.append("|---|---|---|")
+    for label, dev_count in report["dataset"]["scenario_label_counts"]["development"].items():
+        hold_count = report["dataset"]["scenario_label_counts"]["frozen_holdout"][label]
+        lines.append(f"| {label} | {dev_count} | {hold_count} |")
+    lines.append("")
+
+    for split_key, split_title in (("development", "Development split"), ("frozen_holdout", "Frozen holdout split")):
+        split = report[split_key]
+        lines.append(f"## {split_title} results ({split['case_count']} cases)")
+        lines.append("")
+        if split["harness_errors"]:
+            lines.append(f"**Harness errors on:** {', '.join(split['harness_errors'])}")
+            lines.append("")
+        for signal_name, m in split["metrics"].items():
+            lines.append(f"### `{signal_name}`")
+            lines.append("")
+            lines.append(
+                f"- Coverage (cases with a documented expectation for this signal): "
+                f"{_fmt(m['coverage'])} ({m['labeled_cases']}/{m['total_cases']})"
+            )
+            lines.append(
+                f"- Scenario match rate (actual status within documented expectation): "
+                f"{_fmt(m['scenario_match_rate'])} ({m['scenario_matches']}/{m['labeled_cases']})"
+            )
+            if m["mismatched_case_ids"]:
+                lines.append(f"  - Mismatched cases: {', '.join(m['mismatched_case_ids'])}")
+            lines.append(f"- Insufficient-evidence rate: {_fmt(m['insufficient_evidence_rate'])}")
+            lines.append(f"- Abstention rate (deliberate ask-a-human status): {_fmt(m['abstention_rate'])}")
+            lines.append(f"- Error rate: {_fmt(m['error_rate'])}")
+            bf = m["binary_flag_metrics"]
+            if signal_name in report["signals_with_binary_flag_metrics"]:
+                lines.append(
+                    f"- Binary flag metrics (from {bf['binary_labeled_cases']} unambiguously-labeled cases): "
+                    f"precision={_fmt(bf['precision'])}, recall={_fmt(bf['recall'])}, "
+                    f"false_positive_rate={_fmt(bf['false_positive_rate'])}, specificity={_fmt(bf['specificity'])}"
+                )
+                lines.append(
+                    f"  - Confusion counts: TP={bf['true_positives']}, FP={bf['false_positives']}, "
+                    f"TN={bf['true_negatives']}, FN={bf['false_negatives']}"
+                )
+                if bf["false_positive_case_ids"]:
+                    lines.append(f"  - False-positive cases: {', '.join(bf['false_positive_case_ids'])}")
+                    lines.append(
+                        f"  - Observed false-positive claim value at risk (illustrative, ASSUMPTION-based, "
+                        f"not a validated cost model): INR {_fmt(bf['observed_false_positive_claim_value_inr'])}"
+                    )
+            lines.append("")
+            lines.append("Confusion matrix (expected label -> actual status counts):")
+            lines.append("")
+            if m["confusion_matrix"]:
+                for expected_label, row in sorted(m["confusion_matrix"].items()):
+                    row_str = ", ".join(f"{status}={count}" for status, count in sorted(row.items()))
+                    lines.append(f"- `{expected_label}` -> {row_str}")
+            else:
+                lines.append("- (no labeled cases for this signal in this split)")
+            lines.append("")
+
+    lines.append("## Limitations")
+    lines.append("")
+    for item in report["limitations"]:
+        lines.append(f"- {item}")
+    lines.append("")
+
+    return "\n".join(lines)
