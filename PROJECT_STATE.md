@@ -1,0 +1,129 @@
+# PROJECT_STATE.md — Repository Audit
+
+**Date:** 2026-09-05
+**Auditor role:** Lead engineer (pre-implementation audit only — no code written in this pass)
+**Scope:** Full repository inspection of `Ronitjaiswal30/ai_risk`, branch `claude/return-evidence-integrity-arch-f7h9kh`.
+
+---
+
+## Audit method
+
+Checked, in order: git log/branches/remotes across the whole repo (not just the working tree), full recursive file listing, hidden files, package/dependency manifests, test directories, dataset directories, documentation files, and the sandbox's available runtimes (Python/Node/Docker/Postgres) since none of that is pinned in-repo yet.
+
+## 1. What already exists
+
+The repository is **effectively empty**. Git history is a single commit:
+
+```
+f1063a2  Add architecture spec for Return Evidence Integrity Engine
+```
+
+There is exactly one file in the entire repo (besides `.git/`):
+
+- `ARCHITECTURE.md` — a 327-line architecture specification written in a prior session, covering a broader 6-stage pipeline design (ingestion → manipulation → reuse → SKU → consistency → contextual → aggregation → explanation → decision → financial impact). It contains no code, only prose/diagrams/tables.
+
+No other branch on `origin` carries different or additional content — `origin/claude/return-evidence-integrity-arch-f7h9kh` is the only remote branch, and it matches local HEAD exactly.
+
+There is:
+- No source code (backend or frontend), in any language.
+- No package manifest (`requirements.txt`, `pyproject.toml`, `package.json`, `poetry.lock`, etc.).
+- No `.gitignore`, `LICENSE`, `README.md`, or CI configuration (`.github/workflows`, etc.).
+- No tests of any kind.
+- No datasets, synthetic or otherwise, and no dataset-generation scripts.
+- No configuration files (`.env.example`, Docker Compose, infra-as-code).
+- No database schema/migrations (only described in prose in `ARCHITECTURE.md`).
+
+## 2. What works
+
+Nothing is executable yet, so "works" doesn't apply to application code. What is confirmed available in the **execution environment** (not committed to the repo, but usable once we start building) is:
+
+| Tool | Version confirmed |
+|---|---|
+| Python | 3.11.15 |
+| pip | 24.0 |
+| Node.js | 22.22.2 |
+| npm | 10.9.7 |
+| Docker | 29.3.1 |
+| PostgreSQL client | 16.13 |
+
+None of these are pinned or declared in the repo — they're just what happens to be present in this sandbox. A fresh dev/CI environment has no guarantee of matching this, so pinning (Python version file, lockfiles, Docker base images) is a Day-0 task, not optional polish.
+
+## 3. What is broken
+
+Nothing — there is no application to be broken. The only thing worth flagging as a gap rather than a defect: the existing `ARCHITECTURE.md` describes a **6-stage** pipeline (including a "contextual consistency" stage and a generic "financial impact" section in USD-agnostic terms), while the current brief specifies a **4-signal** model with ₹-denominated exposure and three named decision outcomes (LOW/MEDIUM/HIGH → AUTO APPROVE/MANUAL REVIEW/HOLD). These two documents are no longer in agreement. That's addressed in this pass by rewriting `ARCHITECTURE.md` to be the single authoritative, current-scope document (see Section 4/5 below) rather than maintaining two competing specs.
+
+## 4. What can be reused
+
+From the prior `ARCHITECTURE.md`, the following thinking carries forward unchanged into the rewritten version, because it's scope-independent and still correct:
+
+- The **stage-as-pure-function contract** (`(claim, evidence, context) → {score, confidence, flags[]}`), including the rule that a failed/uncertain signal must reduce aggregate confidence rather than silently default to "clean."
+- The **data-provenance discipline**: public benchmark data / custom real data / synthetic data / held-out test data kept strictly separate, with every reported metric labeled by which bucket it came from.
+- The **decision-support, not decision-making** posture (human-in-the-loop, no autonomous denial) — this is *reinforced*, not weakened, by the new brief's explicit "strictly defensive" constraint.
+- The general system diagram shape (ingestion → signals → aggregation → explanation → decision → financial impact), reduced to the four named signals.
+
+Nothing else exists to reuse (no code).
+
+## 5. What should be removed
+
+Nothing needs deletion — there's no dead code, no unused dependency, no stale config. The one cleanup action taken in this pass is **superseding** the old `ARCHITECTURE.md` content (6 stages, generic currency, no named decision tiers) with a rewritten version matching the current brief (4 signals, ₹ exposure, LOW/MEDIUM/HIGH → AUTO APPROVE/MANUAL REVIEW/HOLD). The prior version remains recoverable from git history (`f1063a2`) if anything from it is needed later — it is not being force-deleted, just replaced as the live spec.
+
+## 6. Missing components (everything, itemized)
+
+Since the repo is a blank slate, this is the full build list, not a diff:
+
+- Repo scaffolding: `backend/`, `frontend/`, `data/`, `infra/`, `docs/` directories; `.gitignore`; `LICENSE`; `README.md`.
+- Dependency manifests: Python (`pyproject.toml` or `requirements.txt` + pinned lockfile), Node (`package.json` + lockfile).
+- Stage I/O schema/contract definitions (the `StageResult` shape referenced in the architecture doc doesn't exist as code yet).
+- Database schema (Postgres DDL/migrations for the entities listed in the architecture doc — none exist).
+- Synthetic dataset: no images, no generation script, no manifest, no train/held-out split.
+- All four signal implementations (manipulation, reuse, SKU consistency, claim/evidence consistency).
+- Aggregation logic (weighted-sum scorer, tier thresholds, action mapping).
+- Explanation generator.
+- Financial exposure model (₹ formulas).
+- API layer (FastAPI or otherwise) and its routes.
+- Frontend/dashboard (or even a minimal CLI/JSON demo harness).
+- Evaluation harness and scenario test suite.
+- CI configuration, test suite (unit + evaluation).
+- `.env.example` / secrets-handling convention.
+- Docker Compose or other local-run configuration.
+
+## 7. Proposed final architecture
+
+Full detail lives in the rewritten `ARCHITECTURE.md`. Summary: a FastAPI backend runs four independent, individually-fallback-capable signal modules (manipulation, reuse, SKU consistency, claim/evidence consistency) over evidence tied to a claim; a transparent rule-based aggregator combines their scores (confidence-weighted, never silently dropping a failed signal) into an Evidence Integrity Score mapped to LOW/MEDIUM/HIGH; a template-based explainer cites the specific flags that drove the score; a deterministic financial model estimates ₹ exposure and expected loss/savings under stated, non-fabricated assumptions; a reviewer-facing decision endpoint captures the human outcome, which becomes the only real label source going forward. Postgres (+pgvector for embedding similarity) is the store; object storage holds raw evidence files; a React/Next.js dashboard is the reviewer UI, built after the pipeline is provable via API/CLI.
+
+## 8. Dependency concerns
+
+Since no manifest exists yet, this is about decisions to make, not problems to fix:
+
+- **ML library weight vs. hackathon time budget:** a full `torch` + CLIP install is heavy and slow to set up under time pressure. Recommend `open_clip` or a small ONNX-exported embedding model, decided before Signal 3/2 implementation starts, not mid-build.
+- **pgvector availability:** Postgres 16 client is present in the sandbox, but the `pgvector` *extension* must be confirmed installable in whatever Postgres instance actually runs the app (local Docker image `pgvector/pgvector:pg16` is the safe choice) — this needs verifying before the DB schema is written, with a documented in-memory-cosine-similarity fallback if it can't be installed in time.
+- **VLM/API dependency:** Signals 3 and 4's VLM-assisted paths require an external API key. This must go through environment variables and `.env.example`, never committed, and the whole pipeline must work (in reduced-confidence mode) with that key absent, per the fallback design already specified.
+- **No lockfiles yet:** once dependencies are chosen, both Python and Node lockfiles must be committed immediately — with a small team on a deadline, dependency drift between two people's machines is a realistic time-sink risk, not a hypothetical.
+
+## 9. Dataset concerns
+
+- **No dataset exists at all** — not even a synthetic one. This is the single largest actual gap, larger than any code gap, because every downstream signal and every evaluation claim depends on it.
+- **GenImage-style public sets are scoped correctly only as a manipulation-detector sanity check.** They must never be cited as evidence that the reuse, SKU-consistency, claim-consistency, or aggregate fraud signals work — those have no public dataset and won't get one in this project. Any documentation or demo material that blurs this line is a scientific-integrity failure, not a nuance.
+- **The synthetic corpus must be built with the held-out split decided and frozen before any threshold tuning happens.** Because there's no code yet, there's also no risk yet of having *already* leaked test data into training/thresholds — but this is the top implementation-order risk once building starts (see `IMPLEMENTATION_PLAN.md` — dataset + split precede every signal that needs tuning).
+- **Synthetic ≠ ground truth.** Every synthetic label is "true by construction of how we generated it," not "true because it reflects real customer fraud behavior." All documentation, demo narration, and code comments must preserve this distinction; it must not get flattened to "accuracy: X%" anywhere.
+
+## 10. Evaluation concerns
+
+- No evaluation harness, no metrics, no scenario suite exist yet — which is the correct starting state (nothing has been fabricated because nothing has been measured).
+- The implementation plan must build the held-out split and the scenario test suite *before* or *alongside* the first signal, not after — evaluation-as-afterthought is how leakage and unfalsifiable claims happen under hackathon time pressure.
+- No single end-to-end "accuracy" number should ever be produced, because there is no real fraud-label ground truth to compute it against — only per-signal metrics on synthetic/held-out data (labeled as such) and scenario-suite pass/fail against author-intended tiers.
+- False positives need an explicit metric slot (false-positive rate on synthetic legitimate claims), not just true-positive/recall — the brief requires this to be a first-class concern, not an afterthought bullet.
+
+## 11. Security concerns
+
+Nothing is exploitable yet (no running code), but these must be designed in from the first commit, not retrofitted:
+
+- Evidence images can contain private customer environments — access control and retention policy need to exist before any real upload path is built, even in a demo.
+- Multi-tenant isolation (merchant-scoped data) needs to be in the DB schema from the first migration, not added later — retrofitting row-level isolation onto an existing schema is the kind of task that gets skipped under deadline pressure.
+- Aggregation weights/thresholds must never be returned in any API response — this is a fraud-detection system, and exposing the scoring boundary is a direct gaming vector.
+- File upload validation (type, size limits) must exist from the first ingestion endpoint — unvalidated upload handling is the most common concrete vulnerability in exactly this kind of feature.
+- Any VLM/API key must go through env vars and `.gitignore`d secrets, never inline or committed — worth stating explicitly given how easy this is to get wrong in a rushed hackathon commit.
+
+## 12. Recommended implementation order
+
+Full detail in `IMPLEMENTATION_PLAN.md`. Top-level sequence and *why* this order: scaffolding/tooling → data contracts (schemas before code that depends on them) → synthetic dataset + frozen held-out split (before any tunable signal) → Signal 1 (manipulation, no dataset dependency beyond generic images) → Signal 2 (reuse, needs the synthetic corpus's duplicate/edited pairs) → Signal 3 (SKU consistency, needs a small product catalog) → Signal 4 (claim/evidence consistency, hardest signal, benefits from the other three being stable first) → aggregation + tiering → explanation → financial model → API wiring → evaluation harness run on the frozen held-out set → minimal frontend → documentation/demo pass. Dataset-and-split work is deliberately pulled forward, ahead of most signal code, because every later evaluation claim depends on it being done first and done honestly.
