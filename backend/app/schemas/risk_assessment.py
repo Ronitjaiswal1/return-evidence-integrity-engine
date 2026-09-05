@@ -3,6 +3,8 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 from app.aggregation.schema import EvidenceIntegrityAssessment
+from app.economics.calculator import Economics
+from app.schemas.economics import EconomicsRead
 
 
 class NormalizedSignalRead(BaseModel):
@@ -41,9 +43,12 @@ class RiskAssessmentRead(BaseModel):
     insufficient_evidence_note: str | None
     aggregation_version: str
     analysis_timestamp: str
+    economics: EconomicsRead
 
     @classmethod
-    def from_assessment(cls, assessment: EvidenceIntegrityAssessment) -> "RiskAssessmentRead":
+    def from_assessment(
+        cls, assessment: EvidenceIntegrityAssessment, economics: Economics
+    ) -> "RiskAssessmentRead":
         return cls(
             claim_id=assessment.claim_id,
             evidence_id=assessment.evidence_id,
@@ -53,6 +58,7 @@ class RiskAssessmentRead(BaseModel):
             coverage=assessment.coverage,
             claim_value_inr=assessment.claim_value_inr,
             potential_exposure_inr=assessment.potential_exposure_inr,
+            economics=EconomicsRead.from_economics(economics),
             signals=[
                 NormalizedSignalRead(
                     signal_name=s.signal_name,

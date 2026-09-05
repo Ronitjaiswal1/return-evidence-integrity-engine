@@ -30,15 +30,17 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Return Evidence Integrity Engine",
-    version="0.6.0-phase2e-b",
+    version="0.7.0-phase2f",
     description=(
-        "Phase 2E-B: five real, independently-explainable evidence-integrity signals "
+        "Phase 2F: five real, independently-explainable evidence-integrity signals "
         "(baseline quality, evidence reuse, product/SKU consistency, claim/evidence "
-        "consistency, digital evidence integrity), now combined by a transparent, "
+        "consistency, digital evidence integrity), combined by a transparent, "
         "deterministic risk aggregator into an Evidence Integrity Score, a LOW/MEDIUM/HIGH "
-        "risk tier, and a recommended action -- never a fraud determination. See "
-        "ARCHITECTURE.md and app/aggregation/ for the full design; the ₹ financial "
-        "(expected-loss/savings) model is not yet built -- see TODO.md."
+        "risk tier, and a recommended action -- never a fraud determination -- and translated "
+        "by a merchant-economics layer into a decision-support estimate of potential exposure, "
+        "expected avoidable loss, review cost, and expected net savings under explicitly "
+        "labeled demo assumptions. See ARCHITECTURE.md, app/aggregation/, and app/economics/ "
+        "for the full design."
     ),
     lifespan=lifespan,
 )

@@ -61,6 +61,17 @@
   "development": {
     "case_count": 16,
     "harness_errors": [],
+    "merchant_economics": {
+      "assumptions_version": "economics-v1",
+      "cases_with_claim_value": 16,
+      "total_cases": 16,
+      "total_claim_value_inr": 50500.0,
+      "total_estimated_avoidable_loss_inr": 6890.0,
+      "total_estimated_false_positive_cost_inr": 660.0,
+      "total_estimated_review_cost_inr": 280.0,
+      "total_expected_net_savings_inr": 5260.0,
+      "total_potential_exposure_inr": 50500.0
+    },
     "metrics": {
       "baseline_evidence_quality": {
         "abstention_rate": 0.0,
@@ -304,6 +315,17 @@
   "frozen_holdout": {
     "case_count": 10,
     "harness_errors": [],
+    "merchant_economics": {
+      "assumptions_version": "economics-v1",
+      "cases_with_claim_value": 10,
+      "total_cases": 10,
+      "total_claim_value_inr": 49500.0,
+      "total_estimated_avoidable_loss_inr": 9810.0,
+      "total_estimated_false_positive_cost_inr": 630.0,
+      "total_estimated_review_cost_inr": 240.0,
+      "total_expected_net_savings_inr": 8730.0,
+      "total_potential_exposure_inr": 49500.0
+    },
     "metrics": {
       "baseline_evidence_quality": {
         "abstention_rate": 0.0,
@@ -533,16 +555,17 @@
       "total_cases": 10
     }
   },
-  "generated_at_utc": "2026-09-05T19:22:33.794842+00:00",
+  "generated_at_utc": "2026-09-05T20:02:22.478988+00:00",
   "limitations": [
     "No real-world return-fraud ground truth exists for this project; every case here is synthetic and 'true by construction' (we know what we built it to look like), never 'true because it reflects real customer behavior.'",
     "26 hand-authored scenarios (16 development + 10 frozen holdout) is enough to sanity-check each signal's designed behavior on the cases it was built for, not enough for a statistically powered precision/recall estimate -- every ratio below should be read alongside its N, not in isolation.",
     "A signal's 'scenario match rate' or binary precision/recall measures agreement with THIS PROJECT'S OWN documented expected behavior, not agreement with any external or real-world label.",
     "The demo product catalog's flat-color, hard-edge reference images are a documented false-positive trigger for the digital-evidence-integrity signal (see RISK_REGISTER.md DEI-2) -- cases whose evidence is catalog-derived leave that signal unscored (labeled UNLABELED / not counted toward its coverage) rather than being forced into a metric the fixture type cannot fairly support. One case (DEV-015) deliberately keeps a real expectation on a similarly-affected fixture specifically to surface this as an observed finding -- see that case's mismatch in the digital_evidence_integrity confusion matrix below.",
     "This phase does not implement risk aggregation, an Evidence Integrity Score, or LOW/MEDIUM/HIGH tiering -- there is no combined-system metric to report, by design (see TODO.md Phase 2E-B).",
-    "The false-positive claim-value figures below are illustrative only, built from an assumed `claim_value_inr` per case, not an observed or validated financial figure -- the actual expected-loss/exposure methodology is explicitly future work (see TODO.md's financial-model phase).",
+    "The false-positive claim-value figures below are illustrative only, built from an assumed `claim_value_inr` per case, not an observed or validated financial figure.",
     "The 'scenario decision performance' figures (Phase 2E-B) measure the risk aggregator's tier decision against this project's own pre-registered expected tier per scenario -- NOT fraud -detection accuracy. No real fraud-outcome dataset exists to validate against.",
-    "aggregation-v1's weights and thresholds were selected using development scenarios only (see evaluation/calibrate_aggregation.py); the frozen holdout's scenario decision performance below is a one-time, post-lock measurement, never fed back into weight/threshold selection."
+    "aggregation-v1's weights and thresholds were selected using development scenarios only (see evaluation/calibrate_aggregation.py); the frozen holdout's scenario decision performance below is a one-time, post-lock measurement, never fed back into weight/threshold selection.",
+    "The 'merchant economics' rollup (Phase 2F, economics-v1) is built entirely from DEMO ASSUMPTION parameters (see app/economics/config.py) -- manual review cost, false-positive cost, and per-tier avoidable-loss rates -- none calibrated against real merchant operations or real fraud-outcome data, none of which exists for this project. These totals describe 'what this economic model implies about this synthetic dataset,' never a measured or predicted real-world saving; they are also never used to tune any risk threshold or weight (risk calibration and economic assumptions are kept fully separate -- see economics_metrics.py's own docstring)."
   ],
   "methodology": "All data in this report is DEMO/SYNTHETIC (see evaluation/schema.py's DataSource enum) -- deterministically generated, hand-curated evidence-integrity scenarios, not real merchant data and not real-world labeled return-fraud ground truth. No such dataset exists for this project (see ARCHITECTURE.md Section 11). Every metric below measures whether a SIGNAL's output matches this project's own documented, narrow claim for that signal on a CONTROLLED scenario -- e.g. whether the digital-evidence-integrity signal reports MANIPULATION_INDICATORS on a controlled splice fixture. No metric here measures, or may be cited as measuring, whether a customer committed return fraud. The frozen-holdout split (see evaluation/manifest.py) was never touched while any signal's thresholds were being chosen -- those thresholds were fixed in Phases 1 through 2D, before this evaluation protocol existed, using only hand-inspection of a handful of ad hoc fixtures documented in each phase's own PROJECT_STATE.md section; this phase's frozen holdout was authored afterward specifically so no future threshold change can be tuned against it.",
   "signals_evaluated": [

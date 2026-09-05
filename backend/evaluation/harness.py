@@ -25,6 +25,16 @@ results are also fed through `app.aggregation.aggregator.compute_risk_assessment
 `CaseRunResult.assessment` carries the case's Evidence Integrity Score, risk
 tier, recommended action, and potential exposure alongside its raw per-signal
 statuses.
+
+Phase 2F extension: each case's assessment is additionally fed through
+`app.economics.calculator.compute_economics` (again, the exact same function
+the live API endpoint uses) so `CaseRunResult.economics` carries the case's
+estimated avoidable loss, review cost, false-positive cost, and expected net
+savings. These figures are tracked for reporting only (see
+`evaluation/economics_metrics.py`) -- they are never fed back into risk
+-threshold or weight selection (see `evaluation/calibrate_aggregation.py`'s
+own guarantee that calibration only ever reads tier-match labels, never
+economics figures).
 """
 from __future__ import annotations
 
@@ -40,6 +50,7 @@ from app.aggregation.schema import EvidenceIntegrityAssessment
 from app.catalog.seed import seed_demo_catalog
 from app.config import Settings
 from app.db import Base
+from app.economics.calculator import Economics, compute_economics
 from app.models.claim import ClaimReasonCategory
 from app.schemas.claim import ClaimCreate
 from app.services import analysis_service, claim_service, evidence_service
@@ -70,6 +81,7 @@ class CaseRunResult:
     case: EvaluationCase
     signals: dict[str, dict] = field(default_factory=dict)
     assessment: EvidenceIntegrityAssessment | None = None
+    economics: Economics | None = None
     error: str | None = None
 
 
@@ -151,7 +163,13 @@ def run_case(
             claim_value_inr=claim.claim_value_inr,
             analysis_timestamp=max(r.analysis_timestamp for r in records).isoformat(),
         )
-        return CaseRunResult(case=case, signals=signals, assessment=assessment)
+        economics = compute_economics(
+            claim_value_inr=assessment.claim_value_inr,
+            potential_exposure_inr=assessment.potential_exposure_inr,
+            risk_tier=assessment.risk_tier,
+            recommended_action=assessment.recommended_action,
+        )
+        return CaseRunResult(case=case, signals=signals, assessment=assessment, economics=economics)
     except Exception as exc:  # noqa: BLE001 -- a harness failure must be visible in the report, never silently dropped
         return CaseRunResult(case=case, signals={}, error=f"{exc.__class__.__name__}: {exc}")
     finally:

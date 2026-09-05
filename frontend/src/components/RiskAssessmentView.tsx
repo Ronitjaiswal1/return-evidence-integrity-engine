@@ -16,6 +16,17 @@ function formatInr(value: number): string {
   return `₹${value.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
 }
 
+function formatMoney(value: number | null): string {
+  return value === null ? "Not available" : formatInr(value);
+}
+
+function formatRoi(roi: number | "NOT_AVAILABLE" | null): string {
+  if (roi === null || roi === "NOT_AVAILABLE") {
+    return "Not available";
+  }
+  return `${(roi * 100).toLocaleString("en-IN", { maximumFractionDigits: 0 })}%`;
+}
+
 interface Props {
   assessment: RiskAssessment;
 }
@@ -29,6 +40,7 @@ export default function RiskAssessmentView({ assessment }: Props) {
     key_factors: keyFactors,
     insufficient_evidence_note: insufficientNote,
     aggregation_version: version,
+    economics,
   } = assessment;
 
   return (
@@ -63,6 +75,35 @@ export default function RiskAssessmentView({ assessment }: Props) {
             {exposure === null ? "Not available (no claim value on file)" : formatInr(exposure)}
           </span>
         </div>
+      </div>
+
+      <div className="merchant-economics" data-testid="merchant-economics">
+        <h5>Merchant Impact</h5>
+        <dl className="merchant-economics-grid">
+          <div>
+            <dt>Estimated avoidable loss</dt>
+            <dd data-testid="economics-avoidable-loss">
+              {formatMoney(economics.estimated_avoidable_loss_inr)}
+            </dd>
+          </div>
+          <div>
+            <dt>Estimated review cost</dt>
+            <dd data-testid="economics-review-cost">{formatMoney(economics.estimated_review_cost_inr)}</dd>
+          </div>
+          <div>
+            <dt>Expected net savings</dt>
+            <dd data-testid="economics-net-savings">{formatMoney(economics.expected_net_savings_inr)}</dd>
+          </div>
+          <div>
+            <dt>ROI</dt>
+            <dd data-testid="economics-roi">{formatRoi(economics.roi)}</dd>
+          </div>
+        </dl>
+        <p className="merchant-economics-notice" data-testid="economics-assumption-notice">
+          Economic estimates use configurable demo assumptions (assumptions version:{" "}
+          {economics.assumptions_version}). They are not measured merchant savings and are not a
+          guarantee of savings.
+        </p>
       </div>
 
       {keyFactors.length > 0 && (

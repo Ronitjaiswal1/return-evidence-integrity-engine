@@ -262,17 +262,66 @@ phase progresses; don't let it drift from what's actually merged.
       authentication, an evaluation dashboard, real merchant data, or any additional ML signal --
       see Phase 2F below
 
-## Phase 2F (proposed next) — Merchant Economics & Final Evaluation/Reporting — NOT STARTED
+## Phase 2F — Merchant Economics — DONE (this commit)
 
-- [ ] Expected-loss/savings financial model: `estimated_exposure_inr`,
-      `estimated_false_decline_cost_inr`, `expected_loss_savings_inr` per `ARCHITECTURE.md` §12's
-      formulas, built on top of Phase 2E-B's `potential_exposure_inr` (currently just
-      `claim_value_inr`, with no probability-of-fraud assumption applied yet)
-  - Requires a merchant-configurable (or documented-assumption) `P(fraud | tier)` -- no validated
-    base rate exists; must ship with visible assumptions, never a bare number
-- [ ] A final evaluation/reporting layer aggregating signal-level (Phase 2E-A) and tier-level
-      (Phase 2E-B) results into one merchant-facing report, plus a rollup dashboard view
-      (`ARCHITECTURE.md` §7's "exposure/impact widget")
+- [x] Merchant-economics layer (`backend/app/economics/`): translates the Phase 2E-B risk assessment
+      (tier, recommended action, `potential_exposure_inr`) into `estimated_avoidable_loss_inr`,
+      `estimated_review_cost_inr`, `estimated_false_positive_cost_inr`, `expected_net_savings_inr`,
+      and `roi` (or `"NOT_AVAILABLE"`) -- a deterministic, documented formula, never a learned model;
+      no signal or aggregation code modified, composed additively at the service/API layer
+- [x] Every parameter categorized OBSERVED / ASSUMPTION / CALCULATED (`app/economics/config.py`'s
+      `ParameterCategory`); the locked `economics-v1` config's three parameter groups (manual review
+      cost ₹40, false-positive cost ₹150, per-tier avoidable-loss rates 0.02/0.20/0.50) are all
+      ASSUMPTION, explicitly labeled "DEMO ASSUMPTION" -- no real merchant operations-cost or
+      fraud-outcome data exists for this project
+- [x] The Evidence Integrity Score is explicitly NOT treated as a fraud probability anywhere in this
+      layer -- `avoidable_loss_rate_by_tier` is a separately-labeled economic modeling assumption
+      about a *tier's* exposure, never a customer-level fraud-probability claim (see
+      `app/economics/__init__.py`)
+- [x] Review cost, false-positive cost, net savings, and ROI are only nonzero when the recommended
+      action actually performs a review step (`MANUAL_REVIEW`/`HOLD_REQUEST_ADDITIONAL_EVIDENCE`) --
+      `AUTO_APPROVE` never fabricates a "savings" figure for a review that didn't happen; avoidable
+      loss is still reported for every tier as an informational "what's at stake" figure
+- [x] Edge cases handled and tested: missing claim value → all-null economics; ₹0 claim → zero
+      exposure but review cost still charged (net savings can legitimately go negative); negative
+      claim value rejected at intake and clamped defensively in the calculator; unusually large
+      claims scale without special-casing
+- [x] API: `GET .../risk-assessment` extended with an `economics` object; computed fresh from
+      already-persisted signal results on every request -- no client input (query param or body) can
+      influence any economics figure, including `expected_net_savings`/`risk_score`/`loss_probability`
+- [x] Evaluation: the harness tracks economics per scenario using the same function the live API
+      uses; a new per-split "merchant economics rollup" in `evaluation/results/latest.md` is
+      illustrative only and never used to tune any risk threshold or weight (risk calibration and
+      economic assumptions are kept in separate, non-importing modules -- verified by
+      `test_calibration_module_never_imports_economics`)
+- [x] Frontend: a "Merchant Impact" section (avoidable loss, review cost, net savings, ROI) added to
+      the existing risk-assessment panel, with an explicit "demo assumptions... not measured merchant
+      savings... not a guarantee of savings" notice
+- [x] Backend tests: 322 passing (290 from Phase 1-2E-B, unchanged in behavior, + 32 new covering the
+      calculator's formulas/edge cases/tier assumptions, LOW/MEDIUM/HIGH API economics scenarios and
+      security guarantees, and the evaluation rollup). 7 frontend tests passing (extended for the new
+      Merchant Impact section)
+- [x] Explicitly did NOT implement: a real merchant-calibrated cost/loss-rate dataset, historical
+      refund-outcome validation, segment-level (per-category/per-merchant) economics, production
+      authentication, an advanced evaluation dashboard, or any additional ML signal -- see Phase 2G
+      below
+
+## Phase 2G (proposed next) — Final Evaluation, Red-Team, Integration QA, Security Review, Demo Hardening — NOT STARTED
+
+- [ ] Merchant-calibrated economic parameters: replace `economics-v1`'s DEMO ASSUMPTION values
+      (manual review cost, false-positive cost, per-tier avoidable-loss rates) with real merchant
+      operations data once available -- no such data exists for this project yet
+- [ ] Historical refund-outcome validation: connect `expected_net_savings_inr`/`roi` projections to
+      actual reviewer decisions and real refund outcomes once a label store exists (see the
+      `decisions` table design in `ARCHITECTURE.md` §8) -- today's figures are unvalidated estimates
+- [ ] Segment-level economics: today's `avoidable_loss_rate_by_tier` is one flat rate per tier,
+      system-wide; a real deployment would likely need per-category or per-merchant rates
+- [ ] A final evaluation/reporting layer aggregating signal-level (Phase 2E-A), tier-level
+      (Phase 2E-B), and economics-level (Phase 2F) results into one merchant-facing report, plus a
+      rollup dashboard view (`ARCHITECTURE.md` §7's "exposure/impact widget")
+- [ ] Red-team / adversarial review of the full pipeline, integration QA across all five signals +
+      aggregation + economics, a security review pass, and demo-hardening ahead of any presentation
+      or submission
 - [ ] Expand the evaluation dataset (still just 26 hand-authored scenarios) with more cases once
       real usage patterns or additional hard negatives are identified — always adding to
       `DEVELOPMENT_CASES` first; any addition to `FROZEN_HOLDOUT_CASES` requires the deliberate
@@ -335,8 +384,12 @@ phase progresses; don't let it drift from what's actually merged.
 - Any learned/opaque aggregation model, or tuning aggregation weights/thresholds on the frozen
   holdout — explicitly out of scope per the Phase 2E-B task brief; `aggregation-v1` is a documented
   weighted average, calibrated on development scenarios only
-- The ₹ expected-loss/savings financial model — explicitly deferred to Phase 2F; Phase 2E-B exposes
-  only `potential_exposure_inr = claim_value_inr`, with no fraud-probability assumption applied
+- Any learned/opaque economics model, or deriving a "fraud_probability" from the Evidence Integrity
+  Score — explicitly out of scope per the Phase 2F task brief; `economics-v1` is a documented,
+  deterministic formula over explicitly-labeled DEMO ASSUMPTION parameters
+- A real merchant-calibrated cost/loss-rate dataset, historical refund-outcome validation, an
+  advanced evaluation/analytics dashboard, and any additional ML signal — explicitly deferred to
+  Phase 2G per the Phase 2F task brief
 
 ## Known limitations (see PROJECT_STATE.md for full detail)
 
@@ -382,5 +435,8 @@ phase progresses; don't let it drift from what's actually merged.
   `claim_evidence_consistency` (the latter derives its result from the former for WRONG_PRODUCT/
   INCORRECT_ITEM claims) via a deliberately capped weight, not a statistical decorrelation --
   documented in `app/aggregation/config.py` and RISK_REGISTER.md
-- No ₹ probability-of-fraud assumption or expected-loss/savings calculation exists yet --
-  `potential_exposure_inr` is just the claim's own value, not a risk-adjusted figure (Phase 2F)
+- The merchant-economics layer (`economics-v1`, Phase 2F) is a decision-support estimate, not a
+  guarantee of savings: every parameter (manual review cost, false-positive cost, per-tier
+  avoidable-loss rates) is an explicitly-labeled DEMO ASSUMPTION, not measured from real merchant
+  operations data or real fraud outcomes, neither of which exists for this project -- see
+  RISK_REGISTER.md's economics entries

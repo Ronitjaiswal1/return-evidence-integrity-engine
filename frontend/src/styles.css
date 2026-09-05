@@ -338,6 +338,47 @@ button:disabled {
   font-weight: 600;
 }
 
+.merchant-economics {
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.merchant-economics h5 {
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+}
+
+.merchant-economics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+  margin: 0 0 8px;
+}
+
+.merchant-economics-grid dt {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--color-muted);
+  margin-bottom: 2px;
+}
+
+.merchant-economics-grid dd {
+  margin: 0;
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.merchant-economics-notice {
+  font-size: 0.75rem;
+  color: var(--color-muted);
+  font-style: italic;
+  margin: 0;
+}
+
 .risk-key-factors h5 {
   margin: 0 0 4px;
   font-size: 0.85rem;

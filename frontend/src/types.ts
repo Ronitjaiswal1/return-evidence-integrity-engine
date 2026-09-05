@@ -117,10 +117,28 @@ export interface KeyFactor {
   text: string;
 }
 
-// The combined, multi-signal risk assessment (Phase 2E-B) -- never a fraud
-// determination, see `explanation`'s fixed closing disclaimer. Computed
-// fresh on every request from already-persisted signal results; nothing
-// here is ever supplied by the client.
+// Merchant economics estimate (Phase 2F) -- a DECISION-SUPPORT estimate,
+// not a guarantee of savings. Every money field is null when no claim
+// value was ever recorded; `roi` is the literal string "NOT_AVAILABLE"
+// (never a fabricated number) when no review cost was incurred. See
+// backend app/economics for the full formula and its documented DEMO
+// ASSUMPTION parameters.
+export interface Economics {
+  claim_value_inr: number | null;
+  potential_exposure_inr: number | null;
+  estimated_avoidable_loss_inr: number | null;
+  estimated_review_cost_inr: number | null;
+  estimated_false_positive_cost_inr: number | null;
+  expected_net_savings_inr: number | null;
+  roi: number | "NOT_AVAILABLE" | null;
+  assumptions_version: string;
+}
+
+// The combined, multi-signal risk assessment (Phase 2E-B, extended with
+// merchant economics in Phase 2F) -- never a fraud determination, see
+// `explanation`'s fixed closing disclaimer. Computed fresh on every request
+// from already-persisted signal results; nothing here is ever supplied by
+// the client.
 export interface RiskAssessment {
   claim_id: string;
   evidence_id: string;
@@ -136,4 +154,5 @@ export interface RiskAssessment {
   insufficient_evidence_note: string | null;
   aggregation_version: string;
   analysis_timestamp: string;
+  economics: Economics;
 }

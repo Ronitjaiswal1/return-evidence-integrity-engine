@@ -4,19 +4,18 @@ A defensive merchant risk system for evaluating return/refund evidence. See `ARC
 the full design, `PROJECT_STATE.md` for the current build status, `IMPLEMENTATION_PLAN.md` for the
 phased build order, and `RISK_REGISTER.md` for tracked risks.
 
-**Current status: Phase 2E-B.** Five real signals are implemented end-to-end — a baseline
+**Current status: Phase 2F.** Five real signals are implemented end-to-end — a baseline
 evidence-quality check (sharpness + resolution), a digital evidence integrity check (forensic +
 metadata indicators of possible manipulation), an evidence-reuse (recycling) check
 (perceptual-hash similarity against previously submitted evidence), a product/SKU consistency
 check (visual similarity against a small demo product catalog), and a claim/evidence consistency
 check (does the evidence support the stated return reason). All four signals named in
 `ARCHITECTURE.md` now exist, a frozen evaluation protocol (see "Evaluation Methodology" below)
-measures each of them against a hand-curated scenario dataset, and a transparent risk aggregator
-(see "Evidence Integrity Score" below) combines all five into one score, a LOW/MEDIUM/HIGH tier,
-and a recommended action. The ₹ expected-loss/savings financial model described in
-`ARCHITECTURE.md` is **not yet built** (Phase 2E-B exposes only the claim's own value as a
-"potential exposure" figure, with no fraud-probability assumption applied). Nothing in this
-codebase claims to detect fraud yet — see `TODO.md` for exactly what remains.
+measures each of them against a hand-curated scenario dataset, a transparent risk aggregator (see
+"Evidence Integrity Score" below) combines all five into one score, a LOW/MEDIUM/HIGH tier, and a
+recommended action, and a merchant-economics layer (see "Merchant Economics" below) translates that
+tier into a decision-support estimate of financial impact. Nothing in this codebase claims to
+detect fraud yet — see `TODO.md` for exactly what remains.
 
 ## What works right now
 
@@ -24,9 +23,10 @@ Merchant → create/select a return claim (optionally tagging it with a claim re
 product SKU, and a claim value in INR) → upload an evidence photo → backend validates and
 preprocesses it → runs all five implemented signals (evidence quality, digital evidence integrity,
 evidence reuse, SKU consistency, claim/evidence consistency) → a risk aggregator combines them into
-an Evidence Integrity Score, risk tier, and recommended action → frontend displays the combined
-assessment above all five individual signal results. This is a real, working vertical slice, not a
-mock.
+an Evidence Integrity Score, risk tier, and recommended action → a merchant-economics layer
+estimates potential exposure, expected avoidable loss, review cost, and expected net savings →
+frontend displays the combined assessment above all five individual signal results. This is a real,
+working vertical slice, not a mock.
 
 ## The digital evidence integrity signal
 
@@ -255,8 +255,8 @@ approving -- nothing more.
 
 **Merchant exposure:** if a claim has a value on file (`claim_value_inr`), the response includes
 `potential_exposure_inr` -- currently just that same value, explicitly labeled a **potential**
-exposure, not a guaranteed loss. There is no fraud-probability assumption applied to it yet (that's
-the ₹ expected-loss/savings model, still future work -- see `TODO.md`).
+exposure, not a guaranteed loss. The full ₹ expected-loss/savings translation of this exposure is
+the merchant-economics layer described next.
 
 **Calibration, and why it's honest about being small-sample:** `aggregation-v1`'s weights and the
 80/55 tier thresholds were chosen using 16 development scenarios only (14 of them carrying a
@@ -280,15 +280,96 @@ Or manually, via the API: after running analysis (`POST .../analysis`), call
 response -- individual signal results remain fully visible in `signals`, never hidden behind the
 aggregate.
 
+## Merchant Economics
+
+**What it is:** a decision-support layer (`app/economics/`) that translates the risk assessment
+above into an estimate of financial impact -- distinguishing clearly between the claim's actual
+value, the potential exposure, the expected avoidable loss, the cost of review, and the expected net
+savings, with ROI where meaningful. **This is a decision-support model, not a guarantee of
+savings.** No signal or aggregation code was modified to build it -- it is a new, additive layer
+composed from the already-computed risk assessment.
+
+**The Evidence Integrity Score is NOT a fraud probability, and this layer never treats it as one.**
+No code path computes or exposes a `fraud_probability`. Where a probability-like factor is needed
+for economic modeling, it is a separate, explicitly-labeled *economic assumption*
+(`avoidable_loss_rate_by_tier`) -- about how much of a **tier's** exposure a review/hold action is
+modeled to catch, never a statement about any individual customer's likelihood of fraud.
+
+**Every parameter is categorized OBSERVED / ASSUMPTION / CALCULATED** (`app/economics/config.py`).
+This project has no real merchant operations-cost data and no real fraud-outcome ground truth, so
+every parameter in the locked `economics-v1` configuration is an ASSUMPTION, explicitly labeled
+"DEMO ASSUMPTION" in its own documented rationale:
+
+| Parameter | Value | Category |
+|---|---|---|
+| `manual_review_cost_inr` | ₹40 | DEMO ASSUMPTION |
+| `false_positive_cost_inr` | ₹150 | DEMO ASSUMPTION |
+| `avoidable_loss_rate` — LOW | 0.02 | DEMO ASSUMPTION |
+| `avoidable_loss_rate` — MEDIUM | 0.20 | DEMO ASSUMPTION |
+| `avoidable_loss_rate` — HIGH | 0.50 | DEMO ASSUMPTION |
+
+**Formula**, deterministic, no learned/opaque model:
+
+```
+estimated_avoidable_loss_inr      = potential_exposure_inr * avoidable_loss_rate[tier]
+estimated_review_cost_inr         = manual_review_cost_inr        if action requires review else 0
+estimated_false_positive_cost_inr = (1 - avoidable_loss_rate[tier]) * false_positive_cost_inr
+                                     if action requires review else 0
+expected_net_savings_inr          = (avoidable_loss - review_cost - false_positive_cost)
+                                     if action requires review else 0
+roi                                = expected_net_savings_inr / estimated_review_cost_inr
+                                     (or "NOT_AVAILABLE" if no review cost was incurred)
+```
+
+`estimated_avoidable_loss_inr` is reported for every tier as an informational "what's at stake"
+figure. Review cost, false-positive cost, net savings, and ROI are only ever nonzero when the
+recommended action actually performs a review step (`MANUAL_REVIEW`/`HOLD_REQUEST_ADDITIONAL_EVIDENCE`)
+-- `AUTO_APPROVE` performs no verification step, so attributing "savings" to it would fabricate a
+benefit that never occurred. This reproduces the task brief's own worked example exactly: a ₹5,000
+HIGH-tier claim yields a ₹2,500 expected avoidable loss (0.50 rate), a ₹40 review cost, and a
+correspondingly reduced expected net savings after also subtracting the false-positive-cost term.
+
+**Edge cases, all tested:** a missing claim value yields every economics field as `null`, never a
+fabricated number; a ₹0 claim yields zero exposure but review cost is still charged (reviewing isn't
+free just because the claim happens to be worth nothing) -- net savings can legitimately be
+negative, which is an honest model output, not a bug; a negative claim value is rejected at API
+intake and additionally clamped to zero inside the calculator as defense-in-depth; unusually large
+claims scale without special-casing.
+
+**API:** the `GET .../risk-assessment` response gained an `economics` object (`claim_value_inr`,
+`potential_exposure_inr`, `estimated_avoidable_loss_inr`, `estimated_review_cost_inr`,
+`estimated_false_positive_cost_inr`, `expected_net_savings_inr`, `roi`, `assumptions_version`),
+computed fresh on every request -- nothing new is persisted, and no client input can influence any
+of these figures (this remains a GET endpoint with no accepted request body).
+
+**Explicitly stated everywhere this appears:** current economic estimates use demo assumptions.
+They are not measured merchant savings, and they are not a guarantee of savings. See
+`RISK_REGISTER.md`'s "Merchant Economics" section for the full risk register (assumption risk,
+misleading-ROI risk, false-positive-cost uncertainty, segment-uniformity risk, assumption drift).
+
+### Testing the economics layer specifically
+
+```bash
+cd backend && source .venv/bin/activate
+pytest tests/economics/ -v
+```
+
+Or manually, via the API: after fetching a risk assessment (see above), check the `economics` object
+in the response -- a LOW-tier claim shows `estimated_review_cost_inr: 0` and `roi: "NOT_AVAILABLE"`;
+a HIGH-tier claim with a claim value on file shows a positive avoidable loss, review cost, and (if
+avoidable loss exceeds review + false-positive cost) a positive expected net savings.
+
 ## Evaluation Methodology
 
 **All evaluation data in this repository is controlled/demo/synthetic.** `backend/evaluation/`
 holds a small, hand-curated scenario dataset (26 cases: 16 development + 10 frozen holdout), a
-harness that runs every implemented signal AND the risk aggregator through the real service-layer
-pipeline against it, and a metrics/report layer — originally established (Phase 2E-A) specifically
-to give risk-aggregation thresholds something honest to be measured against before any of them got
-tuned, and now (Phase 2E-B) also reporting the aggregator's own "scenario decision performance"
-(see "Evidence Integrity Score" above) per split.
+harness that runs every implemented signal, the risk aggregator, AND the merchant-economics
+calculator through the real service-layer pipeline against it, and a metrics/report layer —
+originally established (Phase 2E-A) specifically to give risk-aggregation thresholds something
+honest to be measured against before any of them got tuned, extended (Phase 2E-B) to report the
+aggregator's own "scenario decision performance" (see "Evidence Integrity Score" above), and
+extended again (Phase 2F) to report an illustrative per-split merchant-economics rollup (see
+"Merchant Economics" above) -- never used to tune any risk threshold or weight.
 
 **This is not real-world fraud ground truth, and never claims to be.** No labeled return-fraud
 dataset exists for this project (see `ARCHITECTURE.md` Section 11) — every case is deterministically
@@ -343,10 +424,11 @@ freeze/tamper-detection, metrics edge cases, harness determinism).
 ## Repository layout
 
 ```
-backend/    FastAPI application (Phase 2E-B API + 5 signals + risk aggregator + demo catalog + tests)
+backend/    FastAPI application (Phase 2F API + 5 signals + risk aggregator + economics + demo catalog + tests)
 backend/app/aggregation/  Risk aggregation: normalization, config (weights/thresholds), aggregator
+backend/app/economics/    Merchant economics: config (DEMO ASSUMPTION parameters), calculator
 backend/evaluation/  Frozen evaluation protocol: dataset, harness, metrics, report, calibration
-frontend/   React + Vite dashboard (Phase 2E-B UI + tests)
+frontend/   React + Vite dashboard (Phase 2F UI + tests)
 ARCHITECTURE.md, PROJECT_STATE.md, IMPLEMENTATION_PLAN.md, RISK_REGISTER.md
 ```
 
@@ -394,7 +476,7 @@ file-based routing actually becomes useful.
 
 ## Running tests
 
-Backend (290 tests: unit + API + evaluation + aggregation):
+Backend (322 tests: unit + API + evaluation + aggregation + economics):
 
 ```bash
 cd backend
@@ -413,9 +495,10 @@ npm test
 
 - It does not make or recommend an auto-deny decision — the risk aggregator's most aggressive
   recommended action is HOLD / REQUEST ADDITIONAL EVIDENCE, never an automated denial.
-- It does not compute a ₹ expected-loss/savings figure — `potential_exposure_inr` is just the
-  claim's own recorded value, with no fraud-probability assumption applied (that model is future
-  work; see `TODO.md`).
+- Its merchant-economics layer (`economics-v1`) uses DEMO ASSUMPTION parameters (manual review cost,
+  false-positive cost, per-tier avoidable-loss rates) — none calibrated against real merchant
+  operations or real fraud-outcome data, neither of which exists for this project. It is a
+  decision-support estimate, explicitly not a guarantee of savings.
 - Its risk aggregator's weights and thresholds (`aggregation-v1`) are qualitatively sanity-checked
   against 16 development scenarios, not statistically fit against real fraud outcomes — no such
   dataset exists for this project. Its confusion of `claim_evidence_consistency` and

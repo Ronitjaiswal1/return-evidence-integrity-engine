@@ -164,6 +164,16 @@ const riskAssessment: RiskAssessment = {
   insufficient_evidence_note: null,
   aggregation_version: "aggregation-v1",
   analysis_timestamp: new Date().toISOString(),
+  economics: {
+    claim_value_inr: 2499,
+    potential_exposure_inr: 2499,
+    estimated_avoidable_loss_inr: 499.8,
+    estimated_review_cost_inr: 40,
+    estimated_false_positive_cost_inr: 120,
+    expected_net_savings_inr: 339.8,
+    roi: 8.495,
+    assumptions_version: "economics-v1",
+  },
 };
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -225,6 +235,15 @@ describe("ClaimDetail upload -> analyze -> result flow", () => {
     expect(screen.getByTestId("risk-exposure")).toHaveTextContent("₹2,499");
     expect(screen.getByText(/evidence-risk assessment/i)).toBeInTheDocument();
     expect(screen.getByTestId("risk-assessment")).toHaveTextContent(/does not establish/i);
+
+    // Merchant economics panel (Phase 2F), rendered inside the risk-assessment panel.
+    expect(screen.getByTestId("merchant-economics")).toBeInTheDocument();
+    expect(screen.getByTestId("economics-avoidable-loss")).toHaveTextContent("₹500");
+    expect(screen.getByTestId("economics-review-cost")).toHaveTextContent("₹40");
+    expect(screen.getByTestId("economics-net-savings")).toHaveTextContent("₹340");
+    expect(screen.getByTestId("economics-roi")).toHaveTextContent("849%");
+    expect(screen.getByTestId("economics-assumption-notice")).toHaveTextContent(/demo assumptions/i);
+    expect(screen.getByTestId("economics-assumption-notice")).toHaveTextContent(/not measured merchant savings/i);
 
     // Both signals render, each labeled and scored independently.
     expect(screen.getByTestId("signal-card-baseline_evidence_quality")).toBeInTheDocument();

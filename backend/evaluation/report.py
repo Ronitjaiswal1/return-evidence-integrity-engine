@@ -13,12 +13,21 @@ Phase 2E-B adds a "scenario decision performance" section per split (see
 deliberately never called "fraud detection accuracy" anywhere in this
 module, per the task brief's explicit instruction, since no real
 fraud-outcome ground truth exists for this project.
+
+Phase 2F adds an illustrative "merchant economics" rollup per split (see
+`economics_metrics.py`) -- total potential exposure, estimated avoidable
+loss, review cost, and expected net savings across each split's scored
+cases. Built entirely from `app.economics`'s own DEMO ASSUMPTION parameters
+over a synthetic dataset; never a claim about real merchant savings, and
+never used to tune any risk threshold (see `economics_metrics.py`'s own
+docstring for the enforced import boundary).
 """
 from __future__ import annotations
 
 from datetime import datetime, timezone
 
 from evaluation.dataset import DATASET_VERSION, DEVELOPMENT_CASES, FROZEN_HOLDOUT_CASES
+from evaluation.economics_metrics import EconomicsRollup, compute_economics_rollup
 from evaluation.harness import CaseRunResult
 from evaluation.manifest import FREEZE_DATE, FROZEN_HOLDOUT_MANIFEST_SHA256, compute_manifest_hash, frozen_holdout_manifest
 from evaluation.metrics import ALL_SIGNALS, SCORED_SIGNALS, NOT_AVAILABLE, SignalMetrics, compute_all_signal_metrics
@@ -63,15 +72,21 @@ LIMITATIONS_STATEMENT = [
     "LOW/MEDIUM/HIGH tiering -- there is no combined-system metric to report, by design (see "
     "TODO.md Phase 2E-B).",
     "The false-positive claim-value figures below are illustrative only, built from an assumed "
-    "`claim_value_inr` per case, not an observed or validated financial figure -- the actual "
-    "expected-loss/exposure methodology is explicitly future work (see TODO.md's financial-model "
-    "phase).",
+    "`claim_value_inr` per case, not an observed or validated financial figure.",
     "The 'scenario decision performance' figures (Phase 2E-B) measure the risk aggregator's tier "
     "decision against this project's own pre-registered expected tier per scenario -- NOT fraud "
     "-detection accuracy. No real fraud-outcome dataset exists to validate against.",
     "aggregation-v1's weights and thresholds were selected using development scenarios only (see "
     "evaluation/calibrate_aggregation.py); the frozen holdout's scenario decision performance "
     "below is a one-time, post-lock measurement, never fed back into weight/threshold selection.",
+    "The 'merchant economics' rollup (Phase 2F, economics-v1) is built entirely from DEMO "
+    "ASSUMPTION parameters (see app/economics/config.py) -- manual review cost, false-positive "
+    "cost, and per-tier avoidable-loss rates -- none calibrated against real merchant operations "
+    "or real fraud-outcome data, none of which exists for this project. These totals describe "
+    "'what this economic model implies about this synthetic dataset,' never a measured or "
+    "predicted real-world saving; they are also never used to tune any risk threshold or weight "
+    "(risk calibration and economic assumptions are kept fully separate -- see "
+    "economics_metrics.py's own docstring).",
 ]
 
 
@@ -109,6 +124,10 @@ def _tier_metrics_to_dict(metrics: TierMetrics) -> dict:
     return metrics.as_dict()
 
 
+def _economics_rollup_to_dict(rollup: EconomicsRollup) -> dict:
+    return rollup.as_dict()
+
+
 def build_report(
     dev_results: list[CaseRunResult], holdout_results: list[CaseRunResult]
 ) -> dict:
@@ -116,6 +135,8 @@ def build_report(
     holdout_metrics = compute_all_signal_metrics(holdout_results)
     dev_tier_metrics = compute_tier_metrics(dev_results)
     holdout_tier_metrics = compute_tier_metrics(holdout_results)
+    dev_economics_rollup = compute_economics_rollup(dev_results)
+    holdout_economics_rollup = compute_economics_rollup(holdout_results)
 
     live_holdout_manifest = frozen_holdout_manifest()
     live_hash = compute_manifest_hash(live_holdout_manifest)
@@ -146,12 +167,14 @@ def build_report(
             "case_count": len(dev_results),
             "metrics": {name: _signal_metrics_to_dict(m) for name, m in dev_metrics.items()},
             "scenario_decision_performance": _tier_metrics_to_dict(dev_tier_metrics),
+            "merchant_economics": _economics_rollup_to_dict(dev_economics_rollup),
             "harness_errors": [r.case.case_id for r in dev_results if r.error],
         },
         "frozen_holdout": {
             "case_count": len(holdout_results),
             "metrics": {name: _signal_metrics_to_dict(m) for name, m in holdout_metrics.items()},
             "scenario_decision_performance": _tier_metrics_to_dict(holdout_tier_metrics),
+            "merchant_economics": _economics_rollup_to_dict(holdout_economics_rollup),
             "harness_errors": [r.case.case_id for r in holdout_results if r.error],
         },
         "limitations": LIMITATIONS_STATEMENT,
@@ -274,6 +297,21 @@ def render_markdown(report: dict) -> str:
                 lines.append(f"- `{expected_label}` -> {row_str}")
         else:
             lines.append("- (no labeled cases in this split)")
+        lines.append("")
+
+        econ = split["merchant_economics"]
+        lines.append("### Merchant economics rollup (Phase 2F, DEMO ASSUMPTION parameters -- not validated)")
+        lines.append("")
+        lines.append(f"- Cases with a recorded claim value: {econ['cases_with_claim_value']}/{econ['total_cases']}")
+        lines.append(f"- Total claim value (INR): {_fmt(econ['total_claim_value_inr'])}")
+        lines.append(f"- Total potential exposure (INR): {_fmt(econ['total_potential_exposure_inr'])}")
+        lines.append(f"- Total estimated avoidable loss (INR): {_fmt(econ['total_estimated_avoidable_loss_inr'])}")
+        lines.append(f"- Total estimated review cost (INR): {_fmt(econ['total_estimated_review_cost_inr'])}")
+        lines.append(
+            f"- Total estimated false-positive cost (INR): {_fmt(econ['total_estimated_false_positive_cost_inr'])}"
+        )
+        lines.append(f"- Total expected net savings (INR): {_fmt(econ['total_expected_net_savings_inr'])}")
+        lines.append(f"- Assumptions version: `{econ['assumptions_version']}`")
         lines.append("")
 
         for signal_name, m in split["metrics"].items():

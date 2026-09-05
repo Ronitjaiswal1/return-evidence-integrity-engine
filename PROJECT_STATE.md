@@ -518,6 +518,93 @@ implementation was rewritten or duplicated -- the aggregator is a new, additive 
   authentication/multi-tenancy, an evaluation dashboard, real merchant data, and any additional ML
   signal. See `TODO.md` Phase 2F.
 
+## Phase 2F update — Merchant Economics
+
+Added a decision-support merchant-economics layer (`backend/app/economics/`) translating the
+risk-aggregation output (Phase 2E-B) into an estimate of financial impact. No signal or aggregation
+code was modified -- economics is a new, additive layer composed at the service/API layer only, kept
+deliberately separate from risk calibration (see RISK_REGISTER.md's economics entries for why).
+
+- **What it computes, per already-computed risk assessment:** `estimated_avoidable_loss_inr`,
+  `estimated_review_cost_inr`, `estimated_false_positive_cost_inr`, `expected_net_savings_inr`, and
+  `roi` (or the literal string `"NOT_AVAILABLE"` when no review cost was incurred to compute a return
+  against). All money fields are `null`, never a fabricated placeholder, when `claim_value_inr` was
+  never recorded.
+- **The Evidence Integrity Score is NOT a fraud probability, and this layer never treats it as one.**
+  No code path computes or exposes a `fraud_probability`. Where a probability-like factor is needed
+  for economic modeling, it is a separately-labeled economic assumption
+  (`avoidable_loss_rate_by_tier`) -- about how much of a *tier's* exposure a review/hold action is
+  modeled to catch, never a statement about any individual customer's likelihood of fraud. See
+  `app/economics/__init__.py` and `config.py`'s module docstrings.
+- **Every parameter is categorized OBSERVED / ASSUMPTION / CALCULATED** (`app/economics/config.py`'s
+  `ParameterCategory`). This project has no real merchant operations-cost data and no real
+  fraud-outcome ground truth, so every parameter in the locked `economics-v1` configuration is an
+  ASSUMPTION, explicitly marked "DEMO ASSUMPTION" in its own rationale string:
+  - `manual_review_cost_inr` = ₹40 (DEMO ASSUMPTION -- a placeholder reviewer-time cost).
+  - `false_positive_cost_inr` = ₹150 (DEMO ASSUMPTION -- cost of unnecessarily escalating a
+    legitimate claim: delayed refund, support contact, relationship friction).
+  - `avoidable_loss_rate_by_tier`: LOW = 0.02, MEDIUM = 0.20, HIGH = 0.50 (all DEMO ASSUMPTION, not
+    measured fraud rates -- HIGH's rate reproduces this phase's own worked example: ₹5,000 exposure
+    -> ₹2,500 expected avoidable loss).
+- **Formula (`app/economics/calculator.py`), deterministic, no learned/opaque model:**
+  ```
+  estimated_avoidable_loss_inr = potential_exposure_inr * avoidable_loss_rate[tier]
+  ```
+  reported for **every** tier as an informational figure ("what this tier's assumption implies is at
+  stake"), regardless of the recommended action. Review cost, false-positive cost, net savings, and
+  ROI, by contrast, are only ever nonzero when the recommended action actually performs a review step
+  (`MANUAL_REVIEW` or `HOLD_REQUEST_ADDITIONAL_EVIDENCE`) -- `AUTO_APPROVE` performs no verification
+  step, so attributing "savings" to it would fabricate a benefit that never occurred. This is a
+  documented design decision (see the module docstring), not an oversight.
+  ```
+  estimated_review_cost_inr = manual_review_cost_inr if action requires review else 0
+  estimated_false_positive_cost_inr = (1 - avoidable_loss_rate[tier]) * false_positive_cost_inr if action requires review else 0
+  expected_net_savings_inr = (avoidable_loss - review_cost - false_positive_cost) if action requires review else 0
+  roi = expected_net_savings_inr / estimated_review_cost_inr, or "NOT_AVAILABLE" if review cost is 0
+  ```
+  `(1 - avoidable_loss_rate[tier])` is used as the modeled share of a tier's claims that are
+  legitimate -- a direct, documented derivation of the same declared assumption used for avoidable
+  loss, not a newly invented figure.
+- **Edge cases, all directly tested:** missing claim value -> every money field `null`, never a
+  fabricated number; ₹0 claim -> zero exposure/loss, but review cost is still charged (reviewing
+  isn't free just because the claim happens to be worth nothing) -- net savings can legitimately be
+  negative, which is an honest model output, not a bug; a negative claim value is rejected at API
+  intake (`ClaimCreate.claim_value_inr`'s `ge=0`) and additionally clamped to zero inside the
+  calculator itself as defense-in-depth, since the evaluation dataset has no Pydantic validation on
+  this field; unusually large claims scale without special-casing.
+- **API:** `GET /api/claims/{claim_id}/evidence/{evidence_id}/risk-assessment` now also returns an
+  `economics` object (`claim_value_inr`, `potential_exposure_inr`, `estimated_avoidable_loss_inr`,
+  `estimated_review_cost_inr`, `estimated_false_positive_cost_inr`, `expected_net_savings_inr`,
+  `roi`, `assumptions_version`), computed fresh on every request from the already-computed risk
+  assessment -- nothing new is persisted, and no client input (this remains a GET endpoint with no
+  accepted request body) can influence any of these figures, including `expected_net_savings`,
+  `risk_score`, or a fabricated `loss_probability`.
+- **Evaluation:** the harness (`evaluation/harness.py`) computes economics for every scenario using
+  the exact same function the live API uses; `evaluation/economics_metrics.py` rolls these up into a
+  per-split total (total exposure/avoidable loss/review cost/false-positive cost/net savings),
+  reported in `evaluation/results/latest.md`'s new "Merchant economics rollup" section --
+  illustrative only, built from `economics-v1`'s DEMO ASSUMPTION parameters over the synthetic
+  dataset, never used to tune any risk threshold or weight (verified by
+  `test_calibration_module_never_imports_economics`, mirroring the same import-boundary check already
+  applied to the frozen holdout).
+- **Frontend:** the risk-assessment panel gained a "Merchant Impact" section (estimated avoidable
+  loss, estimated review cost, expected net savings, ROI) plus an explicit assumption notice ("Economic
+  estimates use configurable demo assumptions... not measured merchant savings... not a guarantee of
+  savings"), rendered inside the existing `RiskAssessmentView` panel, above the five signal cards.
+- **Tests:** 322 backend tests pass (290 from Phase 1-2E-B, unchanged in behavior, + 32 new covering
+  the calculator's formulas/edge cases/tier-specific assumptions, the API's LOW/MEDIUM/HIGH economics
+  scenarios and security guarantees, and the evaluation rollup). 7 frontend tests pass (unchanged
+  count, extended for the new Merchant Impact section).
+- **Verified manually end-to-end**, live: a LOW-tier claim (₹2,000 exposure, ₹0 review cost, ROI
+  `NOT_AVAILABLE`) and a HIGH-tier claim (₹5,000 exposure -> ₹2,500 avoidable loss, ₹40 review cost,
+  ₹75 false-positive cost, ₹2,385 net savings) via a live API smoke test, plus a full browser UI run
+  screenshotted showing the Merchant Impact panel rendering the exact same HIGH-tier figures above the
+  five signal cards.
+- **What's still NOT built:** a real merchant-calibrated cost/loss-rate dataset, historical
+  refund-outcome validation of any parameter, segment-level (per-category or per-merchant) economics,
+  production authentication/multi-tenancy, an evaluation dashboard, and any additional ML signal. See
+  `TODO.md` Phase 2G.
+
 The original audit content follows unchanged, as the historical record of the pre-Phase-1 state.
 
 ---

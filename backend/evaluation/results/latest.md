@@ -1,6 +1,6 @@
 # Return Evidence Integrity Engine -- Evaluation Report
 
-Generated: 2026-09-05T19:22:33.794842+00:00
+Generated: 2026-09-05T20:02:22.478988+00:00
 Dataset version: `eval-v2`
 
 ## Methodology
@@ -62,6 +62,17 @@ Tier confusion matrix (expected label -> actual tier counts):
 - `LOW|MEDIUM` -> LOW=5
 - `MEDIUM` -> MEDIUM=1
 - `MEDIUM|HIGH` -> HIGH=3, MEDIUM=2
+
+### Merchant economics rollup (Phase 2F, DEMO ASSUMPTION parameters -- not validated)
+
+- Cases with a recorded claim value: 16/16
+- Total claim value (INR): 50500.0000
+- Total potential exposure (INR): 50500.0000
+- Total estimated avoidable loss (INR): 6890.0000
+- Total estimated review cost (INR): 280.0000
+- Total estimated false-positive cost (INR): 660.0000
+- Total expected net savings (INR): 5260.0000
+- Assumptions version: `economics-v1`
 
 ### `baseline_evidence_quality`
 
@@ -169,6 +180,17 @@ Tier confusion matrix (expected label -> actual tier counts):
 - `MEDIUM` -> MEDIUM=1
 - `MEDIUM|HIGH` -> HIGH=1, MEDIUM=3
 
+### Merchant economics rollup (Phase 2F, DEMO ASSUMPTION parameters -- not validated)
+
+- Cases with a recorded claim value: 10/10
+- Total claim value (INR): 49500.0000
+- Total potential exposure (INR): 49500.0000
+- Total estimated avoidable loss (INR): 9810.0000
+- Total estimated review cost (INR): 240.0000
+- Total estimated false-positive cost (INR): 630.0000
+- Total expected net savings (INR): 8730.0000
+- Assumptions version: `economics-v1`
+
 ### `baseline_evidence_quality`
 
 - Coverage (cases with a documented expectation for this signal): 1.0000 (10/10)
@@ -255,6 +277,7 @@ Confusion matrix (expected label -> actual status counts):
 - A signal's 'scenario match rate' or binary precision/recall measures agreement with THIS PROJECT'S OWN documented expected behavior, not agreement with any external or real-world label.
 - The demo product catalog's flat-color, hard-edge reference images are a documented false-positive trigger for the digital-evidence-integrity signal (see RISK_REGISTER.md DEI-2) -- cases whose evidence is catalog-derived leave that signal unscored (labeled UNLABELED / not counted toward its coverage) rather than being forced into a metric the fixture type cannot fairly support. One case (DEV-015) deliberately keeps a real expectation on a similarly-affected fixture specifically to surface this as an observed finding -- see that case's mismatch in the digital_evidence_integrity confusion matrix below.
 - This phase does not implement risk aggregation, an Evidence Integrity Score, or LOW/MEDIUM/HIGH tiering -- there is no combined-system metric to report, by design (see TODO.md Phase 2E-B).
-- The false-positive claim-value figures below are illustrative only, built from an assumed `claim_value_inr` per case, not an observed or validated financial figure -- the actual expected-loss/exposure methodology is explicitly future work (see TODO.md's financial-model phase).
+- The false-positive claim-value figures below are illustrative only, built from an assumed `claim_value_inr` per case, not an observed or validated financial figure.
 - The 'scenario decision performance' figures (Phase 2E-B) measure the risk aggregator's tier decision against this project's own pre-registered expected tier per scenario -- NOT fraud -detection accuracy. No real fraud-outcome dataset exists to validate against.
 - aggregation-v1's weights and thresholds were selected using development scenarios only (see evaluation/calibrate_aggregation.py); the frozen holdout's scenario decision performance below is a one-time, post-lock measurement, never fed back into weight/threshold selection.
+- The 'merchant economics' rollup (Phase 2F, economics-v1) is built entirely from DEMO ASSUMPTION parameters (see app/economics/config.py) -- manual review cost, false-positive cost, and per-tier avoidable-loss rates -- none calibrated against real merchant operations or real fraud-outcome data, none of which exists for this project. These totals describe 'what this economic model implies about this synthetic dataset,' never a measured or predicted real-world saving; they are also never used to tune any risk threshold or weight (risk calibration and economic assumptions are kept fully separate -- see economics_metrics.py's own docstring).
