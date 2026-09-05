@@ -18,6 +18,13 @@ each other's reuse results depending on list order and imagery overlap. Per
 and independent of how the dataset is extended later; scenarios that
 specifically need reuse-history context declare it explicitly via
 `EvaluationCase.prior_case_ids`.
+
+Phase 2E-B extension: after running the five per-signal checks, each case's
+results are also fed through `app.aggregation.aggregator.compute_risk_assessment`
+(the exact same function the live `/risk-assessment` API endpoint uses) so
+`CaseRunResult.assessment` carries the case's Evidence Integrity Score, risk
+tier, recommended action, and potential exposure alongside its raw per-signal
+statuses.
 """
 from __future__ import annotations
 
@@ -27,6 +34,9 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.aggregation.aggregator import compute_risk_assessment
+from app.aggregation.normalization import SignalOutput
+from app.aggregation.schema import EvidenceIntegrityAssessment
 from app.catalog.seed import seed_demo_catalog
 from app.config import Settings
 from app.db import Base
@@ -59,6 +69,7 @@ class FixtureCache:
 class CaseRunResult:
     case: EvaluationCase
     signals: dict[str, dict] = field(default_factory=dict)
+    assessment: EvidenceIntegrityAssessment | None = None
     error: str | None = None
 
 
@@ -98,6 +109,7 @@ def run_case(
                     claim_reason_category=ClaimReasonCategory(prior_case.claim_reason_category),
                     claim_reason_text=prior_case.claim_reason_text,
                     product_sku=prior_case.claimed_sku,
+                    claim_value_inr=prior_case.claim_value_inr,
                 ),
             )
             evidence_service.upload_evidence(
@@ -112,6 +124,7 @@ def run_case(
                 claim_reason_category=ClaimReasonCategory(case.claim_reason_category),
                 claim_reason_text=case.claim_reason_text,
                 product_sku=case.claimed_sku,
+                claim_value_inr=case.claim_value_inr,
             ),
         )
         evidence = evidence_service.upload_evidence(
@@ -126,7 +139,19 @@ def run_case(
             }
             for record in records
         }
-        return CaseRunResult(case=case, signals=signals)
+
+        signal_outputs = [
+            SignalOutput(signal_name=r.signal_name, signal_status=r.signal_status, signal_value=r.signal_value)
+            for r in records
+        ]
+        assessment = compute_risk_assessment(
+            claim_id=claim.id,
+            evidence_id=evidence.id,
+            signal_outputs=signal_outputs,
+            claim_value_inr=claim.claim_value_inr,
+            analysis_timestamp=max(r.analysis_timestamp for r in records).isoformat(),
+        )
+        return CaseRunResult(case=case, signals=signals, assessment=assessment)
     except Exception as exc:  # noqa: BLE001 -- a harness failure must be visible in the report, never silently dropped
         return CaseRunResult(case=case, signals={}, error=f"{exc.__class__.__name__}: {exc}")
     finally:

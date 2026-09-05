@@ -1,7 +1,7 @@
 # Return Evidence Integrity Engine -- Evaluation Report
 
-Generated: 2026-09-05T18:11:57.106673+00:00
-Dataset version: `eval-v1`
+Generated: 2026-09-05T19:22:33.794842+00:00
+Dataset version: `eval-v2`
 
 ## Methodology
 
@@ -12,8 +12,8 @@ All data in this report is DEMO/SYNTHETIC (see evaluation/schema.py's DataSource
 - Development scenarios: 16
 - Frozen holdout scenarios: 10
 - Freeze date: 2026-09-05
-- Frozen holdout manifest SHA-256 (recorded): `d866c993652f124988147a8470e94cb49a25951a236b5d7d90e2929dbc9af02d`
-- Frozen holdout manifest SHA-256 (computed now): `d866c993652f124988147a8470e94cb49a25951a236b5d7d90e2929dbc9af02d`
+- Frozen holdout manifest SHA-256 (recorded): `cd5ef8698efee76c48e34fd91b25ccd94745aecf5c80bf4493f9a6f4bcae142c`
+- Frozen holdout manifest SHA-256 (computed now): `cd5ef8698efee76c48e34fd91b25ccd94745aecf5c80bf4493f9a6f4bcae142c`
 - Frozen holdout integrity: **INTACT**
 
 Scenario-label counts:
@@ -29,7 +29,39 @@ Scenario-label counts:
 | INSUFFICIENT_EVIDENCE | 1 | 1 |
 | HARD_NEGATIVE | 7 | 3 |
 
+## Risk aggregation configuration
+
+- Aggregation version: `aggregation-v1`
+- Tier thresholds: LOW >= 80.0, MEDIUM >= 55.0, else HIGH (score range 0-100, 100 = strongest evidence integrity)
+- Minimum coverage for a LOW tier: 0.5
+- Signal weights:
+  - `baseline_evidence_quality`: 0.1 (ENGINEERING_ASSUMPTION)
+  - `evidence_reuse`: 0.3 (DEVELOPMENT_CALIBRATED)
+  - `sku_consistency`: 0.3 (DEVELOPMENT_CALIBRATED)
+  - `claim_evidence_consistency`: 0.2 (ENGINEERING_ASSUMPTION)
+  - `digital_evidence_integrity`: 0.1 (DEVELOPMENT_CALIBRATED)
+
 ## Development split results (16 cases)
+
+### Scenario decision performance (aggregator tier, NOT fraud-detection accuracy)
+
+- Tier scenario match rate: 1.0000 (14/14)
+- Tier distribution: {'LOW': 9, 'MEDIUM': 3, 'HIGH': 4}
+- Auto-approve rate (LOW tier): 0.5625
+- Manual-review-or-hold rate (MEDIUM+HIGH tier): 0.4375
+- False-auto-approval cases (LOW tier assigned, scenario expected review/hold): none
+- False-high-risk cases (HIGH tier assigned, scenario expected to stay clear of HIGH): none
+- Average potential exposure (INR) by tier (illustrative, assumption-based):
+  - LOW: 3833.3300
+  - MEDIUM: 2000.0000
+  - HIGH: 2500.0000
+
+Tier confusion matrix (expected label -> actual tier counts):
+
+- `LOW` -> LOW=3
+- `LOW|MEDIUM` -> LOW=5
+- `MEDIUM` -> MEDIUM=1
+- `MEDIUM|HIGH` -> HIGH=3, MEDIUM=2
 
 ### `baseline_evidence_quality`
 
@@ -117,6 +149,26 @@ Confusion matrix (expected label -> actual status counts):
 
 ## Frozen holdout split results (10 cases)
 
+### Scenario decision performance (aggregator tier, NOT fraud-detection accuracy)
+
+- Tier scenario match rate: 1.0000 (9/9)
+- Tier distribution: {'LOW': 4, 'MEDIUM': 4, 'HIGH': 2}
+- Auto-approve rate (LOW tier): 0.4000
+- Manual-review-or-hold rate (MEDIUM+HIGH tier): 0.6000
+- False-auto-approval cases (LOW tier assigned, scenario expected review/hold): none
+- False-high-risk cases (HIGH tier assigned, scenario expected to stay clear of HIGH): none
+- Average potential exposure (INR) by tier (illustrative, assumption-based):
+  - LOW: 2625.0000
+  - MEDIUM: 8250.0000
+  - HIGH: 3000.0000
+
+Tier confusion matrix (expected label -> actual tier counts):
+
+- `LOW` -> LOW=2
+- `LOW|MEDIUM` -> LOW=2
+- `MEDIUM` -> MEDIUM=1
+- `MEDIUM|HIGH` -> HIGH=1, MEDIUM=3
+
 ### `baseline_evidence_quality`
 
 - Coverage (cases with a documented expectation for this signal): 1.0000 (10/10)
@@ -203,4 +255,6 @@ Confusion matrix (expected label -> actual status counts):
 - A signal's 'scenario match rate' or binary precision/recall measures agreement with THIS PROJECT'S OWN documented expected behavior, not agreement with any external or real-world label.
 - The demo product catalog's flat-color, hard-edge reference images are a documented false-positive trigger for the digital-evidence-integrity signal (see RISK_REGISTER.md DEI-2) -- cases whose evidence is catalog-derived leave that signal unscored (labeled UNLABELED / not counted toward its coverage) rather than being forced into a metric the fixture type cannot fairly support. One case (DEV-015) deliberately keeps a real expectation on a similarly-affected fixture specifically to surface this as an observed finding -- see that case's mismatch in the digital_evidence_integrity confusion matrix below.
 - This phase does not implement risk aggregation, an Evidence Integrity Score, or LOW/MEDIUM/HIGH tiering -- there is no combined-system metric to report, by design (see TODO.md Phase 2E-B).
-- The false-positive claim-value figures below are illustrative only, built from an assumed `claim_value_inr` per case, not an observed or validated financial figure -- the actual expected-loss/exposure methodology is explicitly future work (Phase 2E-B / financial model).
+- The false-positive claim-value figures below are illustrative only, built from an assumed `claim_value_inr` per case, not an observed or validated financial figure -- the actual expected-loss/exposure methodology is explicitly future work (see TODO.md's financial-model phase).
+- The 'scenario decision performance' figures (Phase 2E-B) measure the risk aggregator's tier decision against this project's own pre-registered expected tier per scenario -- NOT fraud -detection accuracy. No real fraud-outcome dataset exists to validate against.
+- aggregation-v1's weights and thresholds were selected using development scenarios only (see evaluation/calibrate_aggregation.py); the frozen holdout's scenario decision performance below is a one-time, post-lock measurement, never fed back into weight/threshold selection.

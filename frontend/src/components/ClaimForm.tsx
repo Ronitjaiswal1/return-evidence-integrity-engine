@@ -23,6 +23,7 @@ export default function ClaimForm({ products, onCreated }: Props) {
   const [reasonCategory, setReasonCategory] = useState<ClaimReasonCategory>("DAMAGED");
   const [reasonText, setReasonText] = useState("");
   const [productSku, setProductSku] = useState<string>(NO_SKU);
+  const [claimValue, setClaimValue] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,6 +35,11 @@ export default function ClaimForm({ products, onCreated }: Props) {
       setError("Order reference is required.");
       return;
     }
+    const trimmedValue = claimValue.trim();
+    if (trimmedValue && (Number.isNaN(Number(trimmedValue)) || Number(trimmedValue) < 0)) {
+      setError("Claim value must be a non-negative number.");
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -42,10 +48,12 @@ export default function ClaimForm({ products, onCreated }: Props) {
         claim_reason_category: reasonCategory,
         claim_reason_text: reasonText.trim() ? reasonText.trim() : null,
         product_sku: productSku === NO_SKU ? null : productSku,
+        claim_value_inr: trimmedValue ? Number(trimmedValue) : null,
       });
       setOrderReference("");
       setReasonText("");
       setProductSku(NO_SKU);
+      setClaimValue("");
       onCreated(claim);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to create claim.");
@@ -99,6 +107,18 @@ export default function ClaimForm({ products, onCreated }: Props) {
             </option>
           ))}
         </select>
+      </label>
+      <label htmlFor="claim-value-inr">
+        Claim value in INR (optional)
+        <input
+          id="claim-value-inr"
+          type="number"
+          min="0"
+          step="0.01"
+          value={claimValue}
+          onChange={(e) => setClaimValue(e.target.value)}
+          placeholder="2499"
+        />
       </label>
       {error && <ErrorBanner message={error} />}
       <button type="submit" disabled={submitting}>

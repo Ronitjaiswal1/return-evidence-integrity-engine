@@ -425,6 +425,99 @@ below and `TODO.md` Phase 2E-B.
   (26 cases) is explicitly a foundation, not a statistically powered benchmark -- see
   `evaluation/report.py`'s `LIMITATIONS_STATEMENT` and `TODO.md` Phase 2E-B.
 
+## Phase 2E-B update — Multi-Signal Risk Aggregation
+
+Combined the five independent signals into one transparent `evidence_integrity_score` (0-100), a
+`RiskTier` (LOW/MEDIUM/HIGH), and a `RecommendedAction` (AUTO_APPROVE/MANUAL_REVIEW/HOLD). No signal
+implementation was rewritten or duplicated -- the aggregator is a new, additive layer
+(`backend/app/aggregation/`) that consumes each signal's already-persisted output.
+
+- **Score convention (fixed everywhere):** 100 = strong evidence integrity, 0 = serious integrity
+  concerns. `score = round(100 * (1 - weighted_risk))`, where `weighted_risk` is a confidence
+  -weighted average of each signal's normalized risk in [0, 1].
+- **Normalization (`app/aggregation/normalization.py`)** converts each signal's own status
+  vocabulary into `{normalized_risk, confidence, availability}`. Wherever a signal already computed
+  a genuine graded value (evidence_reuse's similarity, sku_consistency's similarity,
+  digital_evidence_integrity's concern score), normalization uses that real number directly rather
+  than inventing a new constant per status. One real bug caught during this: evidence_reuse's
+  `NO_PRIOR_MATCH` status can still carry a non-None "closest match" similarity even when nothing
+  was close enough to flag (e.g. 0.53 similarity between two genuinely unrelated 64-bit perceptual
+  hashes, which is near chance level) -- using that residual number as risk would have punished a
+  "no reuse" result for hash noise. Fixed: `NO_PRIOR_MATCH` is always risk=0, confidence=1.0,
+  regardless of any residual value. `INSUFFICIENT_EVIDENCE` and `ERROR` are always confidence=0
+  (excluded from the weighted average, never converted into risk) -- the task brief's explicit
+  requirement that an inability to verify is not evidence of a problem.
+- **Missing-evidence handling:** a `coverage` fraction (usable signal weight / total possible
+  weight) is computed alongside the score. If coverage falls below `min_coverage_for_low_tier`
+  (0.5), the tier is floored at MEDIUM regardless of how clean the few available signals looked --
+  "we don't know" can widen the review band but can never silently become an auto-approve. If
+  literally no signal produced usable information (coverage 0 -- e.g. every signal errored), the
+  score is a fixed neutral midpoint (50), never a guess in either direction.
+- **Weights and thresholds, every one documented with a rationale and calibration basis
+  (`app/aggregation/config.py`, `AGGREGATION_V1`):**
+  - `baseline_evidence_quality`: 0.10 (engineering assumption -- a usability check, not a risk
+    signal in itself)
+  - `evidence_reuse`: 0.30, `sku_consistency`: 0.30 (development-calibrated -- see below)
+  - `claim_evidence_consistency`: 0.20 (engineering assumption -- deliberately capped because for
+    WRONG_PRODUCT/INCORRECT_ITEM claims this signal's result is derived from sku_consistency's own
+    output, so full independent weight would double-count the same comparison)
+  - `digital_evidence_integrity`: 0.10 (development-calibrated -- see below)
+  - Tier thresholds: LOW >= 80, MEDIUM >= 55, else HIGH.
+- **Development-only calibration (`backend/evaluation/calibrate_aggregation.py`), run and
+  documented, never touching the frozen holdout:** every `EvaluationCase.expected_risk_tier` label
+  was pre-registered in `evaluation/dataset.py` by scenario category (e.g. CLEAN_LEGITIMATE -> LOW,
+  a multi-signal-concern scenario -> MEDIUM/HIGH, a hard negative -> LOW/MEDIUM) BEFORE the
+  aggregator was implemented or run against a single case -- three documented exceptions
+  (`DEV-015`, `DEV-016`, `HOLD-010`) are left unscored because they exist specifically to
+  demonstrate an already-known signal limitation (DEI-2, REUSE-2), not to test the aggregator.
+  Two candidate weight sets were tried and both printed by the calibration script:
+  - Candidate A (initial guess: `digital_evidence_integrity`=0.20, `evidence_reuse`=0.25,
+    `sku_consistency`=0.25) scored **13/14** labeled development cases correctly. The one miss: a
+    CLEAN_LEGITIMATE case (correct SKU, no reuse, legible evidence) landed MEDIUM instead of LOW,
+    because its evidence was a demo-catalog reference image -- confirmed to falsely trigger
+    `digital_evidence_integrity`'s `MANIPULATION_INDICATORS` (RISK_REGISTER.md DEI-2) -- and at a
+    0.20 weight this was enough to pull an otherwise-clean case out of LOW.
+  - Candidate B (`digital_evidence_integrity` lowered to 0.10, the freed weight moved to
+    `evidence_reuse`/`sku_consistency` at 0.30 each) scored **14/14**. Locked as `aggregation-v1`.
+  - The tier thresholds (80/55) were confirmed, not invented, against these same 14 cases: the
+    weakest hard-negative case that must stay out of HIGH scored exactly 80 (right at the LOW
+    boundary), and a genuine two-signal-concern case (SKU mismatch AND claim mismatch on the same
+    evidence) scored 54 (just below 55, landing HIGH) -- both threshold placements are recorded
+    with these exact numbers in `config.py`.
+- **Frozen holdout evaluation, run exactly once, after the configuration above was locked:** 10
+  scenarios, **9/10 carry an `expected_risk_tier` label** (`HOLD-010` is the documented reuse
+  -limitation exception). Result: **9/9 (100%) tier-scenario match rate**, zero false-auto-approval
+  cases, zero false-high-risk cases. This is reported as "scenario decision performance," never
+  "fraud detection accuracy" -- see `evaluation/tier_metrics.py`'s module docstring for why that
+  distinction is enforced in code, not just in prose.
+- **Explanations (`app/aggregation/aggregator.py`)** always include the score, tier, recommended
+  action, up to 3 ranked key factors (concerns first, reassuring factors when the case is
+  genuinely clean), and a fixed closing disclaimer: "This assessment identifies evidence that may
+  require verification. It does not establish that the customer committed fraud or that the claim
+  is fraudulent." Every explanation and API response is tested against forbidden affirmative fraud
+  -claim phrases (never a naive "fraud" substring ban, which would also catch the hedge itself).
+- **Merchant exposure:** additive `Claim.claim_value_inr` (nullable -- no fabricated placeholder
+  when absent). `potential_exposure_inr = claim_value_inr` when set, `None` (not a guessed number)
+  otherwise. Explicitly labeled "potential merchant exposure," never "guaranteed loss" -- the full
+  expected-loss/savings model is Phase 2F.
+- **API:** new `GET /api/claims/{claim_id}/evidence/{evidence_id}/risk-assessment`, computed fresh
+  on every request from already-persisted signal results (nothing new is persisted; no client input
+  can influence the score -- verified in `test_client_cannot_submit_its_own_score`). Individual
+  signal results remain fully accessible in the response's `signals` array, never hidden behind the
+  aggregate.
+- **Frontend:** a `RiskAssessmentView` panel (score, tier, action, exposure, key factors, and an
+  explicit "this is an evidence-risk assessment, not a fraud determination" banner) renders above
+  the existing five signal cards on the claim-detail page. `ClaimForm` gained an optional "Claim
+  value in INR" input.
+- **Tests:** 290 backend tests pass (224 from Phase 1-2E-A, unchanged in behavior, + 66 new covering
+  normalization, aggregation formula/bounds/tiers/actions, conflicting-signal handling, missing
+  -/insufficient-evidence handling, explanation generation, exposure calculation, the calibration
+  process itself, tier metrics, and low/medium/high/insufficient API scenarios). 7 frontend tests
+  pass (unchanged count, extended for the new risk-assessment panel).
+- **What's still NOT built:** the ₹ expected-loss/savings financial model, production
+  authentication/multi-tenancy, an evaluation dashboard, real merchant data, and any additional ML
+  signal. See `TODO.md` Phase 2F.
+
 The original audit content follows unchanged, as the historical record of the pre-Phase-1 state.
 
 ---

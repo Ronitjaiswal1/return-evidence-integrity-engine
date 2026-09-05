@@ -4,25 +4,29 @@ A defensive merchant risk system for evaluating return/refund evidence. See `ARC
 the full design, `PROJECT_STATE.md` for the current build status, `IMPLEMENTATION_PLAN.md` for the
 phased build order, and `RISK_REGISTER.md` for tracked risks.
 
-**Current status: Phase 2E-A.** Five real signals are implemented end-to-end — a baseline
+**Current status: Phase 2E-B.** Five real signals are implemented end-to-end — a baseline
 evidence-quality check (sharpness + resolution), a digital evidence integrity check (forensic +
 metadata indicators of possible manipulation), an evidence-reuse (recycling) check
 (perceptual-hash similarity against previously submitted evidence), a product/SKU consistency
 check (visual similarity against a small demo product catalog), and a claim/evidence consistency
 check (does the evidence support the stated return reason). All four signals named in
-`ARCHITECTURE.md` now exist, and a frozen evaluation protocol (see "Evaluation Methodology" below)
-now measures each of them against a hand-curated scenario dataset. Risk aggregation, the
-LOW/MEDIUM/HIGH tier, and the ₹ financial model described in `ARCHITECTURE.md` are **not yet
-built**. Nothing in this codebase claims to detect fraud yet — see `TODO.md` for exactly what
-remains.
+`ARCHITECTURE.md` now exist, a frozen evaluation protocol (see "Evaluation Methodology" below)
+measures each of them against a hand-curated scenario dataset, and a transparent risk aggregator
+(see "Evidence Integrity Score" below) combines all five into one score, a LOW/MEDIUM/HIGH tier,
+and a recommended action. The ₹ expected-loss/savings financial model described in
+`ARCHITECTURE.md` is **not yet built** (Phase 2E-B exposes only the claim's own value as a
+"potential exposure" figure, with no fraud-probability assumption applied). Nothing in this
+codebase claims to detect fraud yet — see `TODO.md` for exactly what remains.
 
 ## What works right now
 
-Merchant → create/select a return claim (optionally tagging it with a claim reason and a
-demo-catalog product SKU) → upload an evidence photo → backend validates and preprocesses it → runs
-all five implemented signals (evidence quality, digital evidence integrity, evidence reuse, SKU
-consistency, claim/evidence consistency) → frontend displays all five structured results
-independently. This is a real, working vertical slice, not a mock.
+Merchant → create/select a return claim (optionally tagging it with a claim reason, a demo-catalog
+product SKU, and a claim value in INR) → upload an evidence photo → backend validates and
+preprocesses it → runs all five implemented signals (evidence quality, digital evidence integrity,
+evidence reuse, SKU consistency, claim/evidence consistency) → a risk aggregator combines them into
+an Evidence Integrity Score, risk tier, and recommended action → frontend displays the combined
+assessment above all five individual signal results. This is a real, working vertical slice, not a
+mock.
 
 ## The digital evidence integrity signal
 
@@ -215,13 +219,76 @@ Or manually, via the API: create a claim with a `claim_reason_category` (and opt
 signal in the response — its `raw_signals.claim_category` shows which taxonomy bucket the claim was
 mapped to.
 
+## Evidence Integrity Score
+
+**What it is:** a single, transparent 0-100 score (`app/aggregation/`) combining all five signals
+above. **100 = strong evidence integrity, 0 = serious integrity concerns** -- this convention is
+fixed and used everywhere in the code, API, and UI. The score maps to one of three tiers, each with
+exactly one recommended action:
+
+| Tier | Score | Recommended Action |
+|---|---|---|
+| **LOW** | >= 80 | AUTO APPROVE |
+| **MEDIUM** | 55-79 | MANUAL REVIEW |
+| **HIGH** | < 55 | HOLD / REQUEST ADDITIONAL EVIDENCE |
+
+There is deliberately no "auto deny" anywhere in this system -- the most aggressive action it can
+ever recommend is to hold the claim and ask for more evidence.
+
+**How it's computed:** a documented, deterministic weighted average, never an opaque or learned
+model. Each signal's status is normalized into a risk value (0=no concern, 1=maximum concern) and a
+confidence (how much this specific reading should count); missing or `INSUFFICIENT_EVIDENCE`/`ERROR`
+signals get confidence 0 and are excluded entirely -- an inability to verify something is never
+treated as evidence of a problem. If less than half of the total possible signal weight produced
+usable information, the tier is floored at MEDIUM regardless of how clean the few available signals
+looked: incomplete evidence can only make the system more cautious, never quietly waved through as
+LOW. Every weight (e.g. `evidence_reuse` and `sku_consistency` at 0.30 each, `digital_evidence_integrity`
+at 0.10) is recorded in `app/aggregation/config.py` with its rationale and whether it's an
+engineering assumption or was sanity-checked against development scenarios (`evaluation/calibrate_aggregation.py`)
+-- **never statistically fit**, since no real fraud-labeled dataset exists for this project.
+
+**What it does NOT prove:** whether the customer committed fraud. Every explanation this system
+produces ends with the same fixed disclaimer: *"This assessment identifies evidence that may
+require verification. It does not establish that the customer committed fraud or that the claim is
+fraudulent."* A HIGH tier / HOLD recommendation means the evidence warrants a closer look before
+approving -- nothing more.
+
+**Merchant exposure:** if a claim has a value on file (`claim_value_inr`), the response includes
+`potential_exposure_inr` -- currently just that same value, explicitly labeled a **potential**
+exposure, not a guaranteed loss. There is no fraud-probability assumption applied to it yet (that's
+the ₹ expected-loss/savings model, still future work -- see `TODO.md`).
+
+**Calibration, and why it's honest about being small-sample:** `aggregation-v1`'s weights and the
+80/55 tier thresholds were chosen using 16 development scenarios only (14 of them carrying a
+pre-registered expected tier), confirmed to score **14/14** correctly, then locked BEFORE being run
+against the 10-scenario frozen holdout even once. That one holdout run scored **9/9 (100%)** on its
+labeled cases, with zero false-auto-approvals and zero false-high-risk cases -- reported as
+"scenario decision performance," deliberately never called "fraud detection accuracy," since no
+real fraud-outcome data exists to validate against. See "Evaluation Methodology" below for the full
+protocol this was built on.
+
+### Testing the risk aggregator specifically
+
+```bash
+cd backend && source .venv/bin/activate
+pytest tests/aggregation/ -v
+```
+
+Or manually, via the API: after running analysis (`POST .../analysis`), call
+`GET /api/claims/{claim_id}/evidence/{evidence_id}/risk-assessment` and check
+`evidence_integrity_score`, `risk_tier`, `recommended_action`, and `potential_exposure_inr` in the
+response -- individual signal results remain fully visible in `signals`, never hidden behind the
+aggregate.
+
 ## Evaluation Methodology
 
 **All evaluation data in this repository is controlled/demo/synthetic.** `backend/evaluation/`
 holds a small, hand-curated scenario dataset (26 cases: 16 development + 10 frozen holdout), a
-harness that runs every implemented signal through the real service-layer pipeline against it, and
-a metrics/report layer — established specifically to give risk-aggregation thresholds (Phase
-2E-B+) something honest to be measured against, before any of those thresholds get tuned.
+harness that runs every implemented signal AND the risk aggregator through the real service-layer
+pipeline against it, and a metrics/report layer — originally established (Phase 2E-A) specifically
+to give risk-aggregation thresholds something honest to be measured against before any of them got
+tuned, and now (Phase 2E-B) also reporting the aggregator's own "scenario decision performance"
+(see "Evidence Integrity Score" above) per split.
 
 **This is not real-world fraud ground truth, and never claims to be.** No labeled return-fraud
 dataset exists for this project (see `ARCHITECTURE.md` Section 11) — every case is deterministically
@@ -276,9 +343,10 @@ freeze/tamper-detection, metrics edge cases, harness determinism).
 ## Repository layout
 
 ```
-backend/    FastAPI application (Phase 2E-A API + 5 signals + demo catalog + evaluation + tests)
-backend/evaluation/  Frozen evaluation protocol: dataset, harness, metrics, report (see above)
-frontend/   React + Vite dashboard (Phase 2D UI + tests, unchanged this phase)
+backend/    FastAPI application (Phase 2E-B API + 5 signals + risk aggregator + demo catalog + tests)
+backend/app/aggregation/  Risk aggregation: normalization, config (weights/thresholds), aggregator
+backend/evaluation/  Frozen evaluation protocol: dataset, harness, metrics, report, calibration
+frontend/   React + Vite dashboard (Phase 2E-B UI + tests)
 ARCHITECTURE.md, PROJECT_STATE.md, IMPLEMENTATION_PLAN.md, RISK_REGISTER.md
 ```
 
@@ -326,7 +394,7 @@ file-based routing actually becomes useful.
 
 ## Running tests
 
-Backend (224 tests: unit + API + evaluation):
+Backend (290 tests: unit + API + evaluation + aggregation):
 
 ```bash
 cd backend
@@ -343,9 +411,16 @@ npm test
 
 ## What this build deliberately does NOT do
 
-- It does not compute an Evidence Integrity Score, a risk tier, or a ₹ exposure estimate — there is
-  no aggregator yet; each signal is reported independently.
-- It does not make or recommend an approve/deny decision.
+- It does not make or recommend an auto-deny decision — the risk aggregator's most aggressive
+  recommended action is HOLD / REQUEST ADDITIONAL EVIDENCE, never an automated denial.
+- It does not compute a ₹ expected-loss/savings figure — `potential_exposure_inr` is just the
+  claim's own recorded value, with no fraud-probability assumption applied (that model is future
+  work; see `TODO.md`).
+- Its risk aggregator's weights and thresholds (`aggregation-v1`) are qualitatively sanity-checked
+  against 16 development scenarios, not statistically fit against real fraud outcomes — no such
+  dataset exists for this project. Its confusion of `claim_evidence_consistency` and
+  `sku_consistency` for WRONG_PRODUCT/INCORRECT_ITEM claims (the former derives its result from the
+  latter) is mitigated by weight, not by structural de-duplication.
 - Its digital-evidence-integrity signal is a classical forensic/metadata baseline, not a generic
   AI-image classifier: it cannot detect a cleanly, wholly AI-generated image with no local splice
   seam, is prone to false positives on flat-color/hard-edge synthetic images that lack natural
@@ -364,9 +439,9 @@ npm test
   verdict, and its `MISSING_PART`/`EMPTY_PACKAGE` classification depends on a small, English-only
   keyword list applied to free-text claim reasons.
 - Its evaluation protocol (`backend/evaluation/`) is 26 hand-authored, demo/synthetic scenarios —
-  enough to sanity-check each signal's own documented design claim, not a statistically powered
-  benchmark and not real-world fraud ground truth (no such dataset exists for this project). It does
-  not evaluate any aggregate/combined system behavior, because no aggregator exists yet.
+  enough to sanity-check each signal's and the aggregator's own documented design claim, not a
+  statistically powered benchmark and not real-world fraud ground truth (no such dataset exists for
+  this project).
 
 All of the above are later-phase work per `ARCHITECTURE.md` and `IMPLEMENTATION_PLAN.md`. The five
 signals that exist (`baseline_evidence_quality`, `digital_evidence_integrity`, `evidence_reuse`,

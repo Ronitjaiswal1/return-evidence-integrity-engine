@@ -2,7 +2,13 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ClaimDetail from "../src/components/ClaimDetail";
-import type { AnalysisReport, AnalysisResult, ClaimDetail as ClaimDetailType, Evidence } from "../src/types";
+import type {
+  AnalysisReport,
+  AnalysisResult,
+  ClaimDetail as ClaimDetailType,
+  Evidence,
+  RiskAssessment,
+} from "../src/types";
 
 const claim: ClaimDetailType = {
   id: "claim-1",
@@ -10,6 +16,7 @@ const claim: ClaimDetailType = {
   claim_reason_category: "DAMAGED",
   claim_reason_text: "Screen cracked",
   product_sku: "DEMO-SHOE-001",
+  claim_value_inr: 2499,
   status: "CREATED",
   created_at: new Date().toISOString(),
   evidence: [],
@@ -136,6 +143,29 @@ const analysisReport: AnalysisReport = {
   signals: [baselineSignal, reuseSignal, skuSignal, claimEvidenceSignal, digitalIntegritySignal],
 };
 
+const riskAssessment: RiskAssessment = {
+  claim_id: "claim-1",
+  evidence_id: "ev-1",
+  evidence_integrity_score: 72,
+  risk_tier: "MEDIUM",
+  recommended_action: "MANUAL_REVIEW",
+  coverage: 0.9,
+  claim_value_inr: 2499,
+  potential_exposure_inr: 2499,
+  signals: [],
+  key_factors: [
+    { signal_name: "evidence_reuse", direction: "CONCERN", text: "Evidence showed some similarity to previously submitted evidence." },
+    { signal_name: "sku_consistency", direction: "REASSURING", text: "Submitted evidence matches the claimed product." },
+  ],
+  explanation:
+    "Evidence Integrity Score: 72/100\nRisk Tier: MEDIUM\nRecommended Action: MANUAL REVIEW\n" +
+    "This assessment identifies evidence that may require verification. It does not establish " +
+    "that the customer committed fraud or that the claim is fraudulent.",
+  insufficient_evidence_note: null,
+  aggregation_version: "aggregation-v1",
+  analysis_timestamp: new Date().toISOString(),
+};
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -168,7 +198,9 @@ describe("ClaimDetail upload -> analyze -> result flow", () => {
         jsonResponse({ error: { code: "not_found", message: "none yet" } }, 404),
       )
       // POST analyze
-      .mockResolvedValueOnce(jsonResponse(analysisReport, 201));
+      .mockResolvedValueOnce(jsonResponse(analysisReport, 201))
+      // GET risk-assessment, fetched right after analysis succeeds
+      .mockResolvedValueOnce(jsonResponse(riskAssessment));
 
     render(<ClaimDetail claimId="claim-1" onBack={() => {}} />);
 
@@ -184,6 +216,15 @@ describe("ClaimDetail upload -> analyze -> result flow", () => {
     await user.click(screen.getByRole("button", { name: /^analyze$/i }));
 
     await waitFor(() => expect(screen.getByTestId("analysis-result")).toBeInTheDocument());
+
+    // Risk assessment panel (Phase 2E-B) renders above the individual signal cards.
+    await waitFor(() => expect(screen.getByTestId("risk-assessment")).toBeInTheDocument());
+    expect(screen.getByTestId("risk-score")).toHaveTextContent("72 / 100");
+    expect(screen.getByTestId("risk-tier")).toHaveTextContent("MEDIUM");
+    expect(screen.getByTestId("risk-action")).toHaveTextContent("MANUAL REVIEW");
+    expect(screen.getByTestId("risk-exposure")).toHaveTextContent("₹2,499");
+    expect(screen.getByText(/evidence-risk assessment/i)).toBeInTheDocument();
+    expect(screen.getByTestId("risk-assessment")).toHaveTextContent(/does not establish/i);
 
     // Both signals render, each labeled and scored independently.
     expect(screen.getByTestId("signal-card-baseline_evidence_quality")).toBeInTheDocument();
@@ -213,7 +254,9 @@ describe("ClaimDetail upload -> analyze -> result flow", () => {
     expect(screen.getByText("Digital Evidence Integrity")).toBeInTheDocument();
     expect(screen.getByText("INTEGRITY REVIEW")).toBeInTheDocument();
     expect(screen.getByTestId("signal-value-digital_evidence_integrity")).toHaveTextContent("0.18");
-    expect(screen.getByText(/does not establish\s+customer fraud/i)).toBeInTheDocument();
+    expect(screen.getByTestId("signal-card-digital_evidence_integrity")).toHaveTextContent(
+      /does not establish\s+customer fraud/i,
+    );
 
     // Careful, non-accusatory language: no fraud claim, explicit "not proof" framing.
     expect(screen.getByText(/evidence integrity signals/i)).toBeInTheDocument();

@@ -219,23 +219,67 @@ phase progresses; don't let it drift from what's actually merged.
 - [x] Explicitly did NOT implement: risk aggregation, an Evidence Integrity Score, LOW/MEDIUM/HIGH
       tiering, the ₹ financial model, or an evaluation dashboard -- see Phase 2E-B below
 
-## Phase 2E-B (proposed next) — Risk Aggregation & Evidence Integrity Score — NOT STARTED
+## Phase 2E-B — Risk Aggregation & Evidence Integrity Score — DONE (this commit)
 
-- [ ] Risk aggregation: confidence-weighted combination of all four signals → Evidence Integrity
-      Score + LOW/MEDIUM/HIGH tier → AUTO APPROVE / MANUAL REVIEW / HOLD action mapping
-      (`ARCHITECTURE.md` §1.2, §5.5) — all four named signals now exist, and Phase 2E-A's evaluation
-      harness now exists to measure the result — this is the first phase where combining signals
-      into one score, and measuring that combination, is actually in scope
-- [ ] Wire the evaluation harness's frozen holdout into a real, reported evaluation of the
-      aggregator once it exists — Phase 2E-A's holdout was authored and frozen specifically to give
-      this a clean, untouched benchmark to run against
+- [x] Risk aggregation (`backend/app/aggregation/`): confidence-weighted combination of all five
+      signals → `evidence_integrity_score` (0-100, 100=strong integrity) → LOW/MEDIUM/HIGH tier →
+      AUTO_APPROVE/MANUAL_REVIEW/HOLD_REQUEST_ADDITIONAL_EVIDENCE action mapping
+      (`ARCHITECTURE.md` §1.2, §5.5) — a documented, deterministic weighted average, never an opaque
+      or learned model; no signal implementation rewritten or duplicated
+- [x] Per-signal normalization (`normalization.py`) reuses each signal's own real computed value
+      where one exists (evidence_reuse/sku_consistency similarity, digital_evidence_integrity
+      concern score) rather than inventing new constants; `INSUFFICIENT_EVIDENCE`/`ERROR` always
+      excluded from the weighted average (confidence=0), never converted into risk
+- [x] Coverage floor: tier is floored at MEDIUM whenever less than half the total signal weight
+      produced usable information, regardless of how clean the available signals looked -- "we
+      don't know" can never silently become an auto-approve; zero-coverage cases get a fixed
+      neutral score (50), never a guessed one
+- [x] Every weight and threshold recorded in `app/aggregation/config.py` with a value, a rationale,
+      and whether it's an engineering assumption or development-calibrated
+- [x] Development-only calibration (`evaluation/calibrate_aggregation.py`): pre-registered
+      `expected_risk_tier` labels per scenario (before the aggregator existed), two candidate
+      weight sets tried and printed, 14/14 labeled development cases matched by the locked
+      `aggregation-v1` config -- never touching the frozen holdout during selection
+- [x] Frozen-holdout evaluation, run once after locking the config: 9/9 labeled cases (100%)
+      matched their expected tier, zero false-auto-approvals, zero false-high-risk cases -- reported
+      as "scenario decision performance," never "fraud detection accuracy"
+- [x] Merchant exposure: additive `Claim.claim_value_inr` (nullable, no fabricated placeholder);
+      `potential_exposure_inr = claim_value_inr` when set, `None` otherwise -- explicitly labeled
+      "potential merchant exposure," not guaranteed loss. Full expected-loss/savings model deferred
+      to Phase 2F
+- [x] API: `GET /api/claims/{claim_id}/evidence/{evidence_id}/risk-assessment`, computed fresh from
+      persisted signal results on every request; individual signal results remain fully visible in
+      the response, never hidden behind the aggregate score; no client input can influence the score
+- [x] Frontend: `RiskAssessmentView` panel (score/tier/action/exposure/key factors + an explicit
+      "not a fraud determination" banner) above the five signal cards; optional claim-value input
+      added to the claim-creation form
+- [x] Backend tests: 290 passing (224 from Phase 1-2E-A, unchanged in behavior, + 66 new covering
+      normalization, the aggregation formula/bounds/tiers/actions, conflicting-signal handling,
+      missing-/insufficient-evidence handling, explanation generation, ₹ exposure, the calibration
+      process, tier metrics, and low/medium/high/insufficient-evidence API scenarios). 7 frontend
+      tests passing (extended for the new panel)
+- [x] Explicitly did NOT implement: the ₹ expected-loss/savings financial model, production
+      authentication, an evaluation dashboard, real merchant data, or any additional ML signal --
+      see Phase 2F below
+
+## Phase 2F (proposed next) — Merchant Economics & Final Evaluation/Reporting — NOT STARTED
+
+- [ ] Expected-loss/savings financial model: `estimated_exposure_inr`,
+      `estimated_false_decline_cost_inr`, `expected_loss_savings_inr` per `ARCHITECTURE.md` §12's
+      formulas, built on top of Phase 2E-B's `potential_exposure_inr` (currently just
+      `claim_value_inr`, with no probability-of-fraud assumption applied yet)
+  - Requires a merchant-configurable (or documented-assumption) `P(fraud | tier)` -- no validated
+    base rate exists; must ship with visible assumptions, never a bare number
+- [ ] A final evaluation/reporting layer aggregating signal-level (Phase 2E-A) and tier-level
+      (Phase 2E-B) results into one merchant-facing report, plus a rollup dashboard view
+      (`ARCHITECTURE.md` §7's "exposure/impact widget")
 - [ ] Expand the evaluation dataset (still just 26 hand-authored scenarios) with more cases once
       real usage patterns or additional hard negatives are identified — always adding to
       `DEVELOPMENT_CASES` first; any addition to `FROZEN_HOLDOUT_CASES` requires the deliberate
       re-freeze procedure in `evaluation/manifest.py`, not a routine edit
-- [ ] Explanation/decision surface: a merchant-facing summary that cites which specific signals
-      drove the aggregate tier, building on each signal's existing per-signal explanation text
-- [ ] Financial model: ₹ exposure + expected loss/savings formulas (`ARCHITECTURE.md` §12)
+- [ ] Re-calibrate aggregation weights/thresholds if the evaluation dataset grows meaningfully --
+      today's 14/16 labeled development cases and 9/10 labeled holdout cases are a small-sample
+      sanity check, not a statistically powered fit
 - [ ] Digital-evidence-integrity signal upgrade: a real Layer 2 model implementing
       `DigitalIntegrityModelAnalyzer` (see `app/signals/digital_evidence_integrity.py`) — the
       interface exists and is tested; no real pretrained detector is wired up yet. Also: evaluate
@@ -265,10 +309,6 @@ phase progresses; don't let it drift from what's actually merged.
 - [ ] False-positive analysis across all signals: systematically check known failure modes (see
       `RISK_REGISTER.md`) once a wider evidence corpus exists, rather than relying on the qualitative
       reasoning used to pick today's thresholds
-- [ ] Synthetic dataset + frozen held-out split (`IMPLEMENTATION_PLAN.md` Step 2) — still does not
-      exist; needed before any signal's thresholds can be meaningfully tuned or evaluated
-- [ ] Evaluation harness: per-signal precision/recall/false-positive-rate on the held-out set,
-      scenario test suite, all provenance-labeled per `ARCHITECTURE.md` §11
 - [ ] Postgres migration path exercised (still only runs against SQLite)
 - [ ] Alembic migrations (still uses `create_all` at startup, fine for a schema that hasn't shipped
       yet, not fine once real data needs to survive a schema change -- three schema changes have
@@ -292,6 +332,11 @@ phase progresses; don't let it drift from what's actually merged.
 - Any production pretrained manipulation/AI-image-detection model, paid API, or heavy model download
   for the digital-evidence-integrity signal — explicitly out of scope per the Phase 2D task brief;
   only the classical forensic/metadata baseline and an unused optional-model interface are shipped
+- Any learned/opaque aggregation model, or tuning aggregation weights/thresholds on the frozen
+  holdout — explicitly out of scope per the Phase 2E-B task brief; `aggregation-v1` is a documented
+  weighted average, calibrated on development scenarios only
+- The ₹ expected-loss/savings financial model — explicitly deferred to Phase 2F; Phase 2E-B exposes
+  only `potential_exposure_inr = claim_value_inr`, with no fraud-probability assumption applied
 
 ## Known limitations (see PROJECT_STATE.md for full detail)
 
@@ -299,9 +344,10 @@ phase progresses; don't let it drift from what's actually merged.
   reuse signal compares evidence across ALL claims/tenants indiscriminately as a result
 - No rate limiting on uploads
 - SQLite, not Postgres; `create_all`, not Alembic migrations
-- All four named signals exist, but there is still no aggregate score, tier, or recommended
-  action — each signal is independently explainable and none of them, individually or combined, is
-  a fraud assessment
+- All five signals feed a risk aggregator (`aggregation-v1`) that produces a score, tier, and
+  recommended action -- but this is still an evidence-risk assessment, never a fraud assessment,
+  and its weights/thresholds are engineering-baseline-plus-qualitative-development-calibration, not
+  a statistically fit model (only 14 development + 9 frozen-holdout labeled scenarios exist)
 - Digital-evidence-integrity signal is a classical forensic/metadata baseline, not a generic
   AI-image classifier: it cannot detect AI-generated images that were never independently
   compressed/composited (a single, clean, whole-image AI generation has no local splice seam for
@@ -330,7 +376,11 @@ phase progresses; don't let it drift from what's actually merged.
   category mapping
 - No pagination on `GET /api/claims` (fine at demo volume, not at real volume)
 - The evaluation dataset (`backend/evaluation/`) is 26 hand-authored, demo/synthetic scenarios --
-  enough to sanity-check each signal's designed behavior, not a statistically powered benchmark and
-  not real-world fraud ground truth (no such dataset exists for this project). No risk aggregation,
-  Evidence Integrity Score, or LOW/MEDIUM/HIGH tier exists yet for the evaluation harness to measure
-  end-to-end — see Phase 2E-B above
+  enough to sanity-check each signal's and the aggregator's designed behavior, not a statistically
+  powered benchmark and not real-world fraud ground truth (no such dataset exists for this project)
+- Risk-aggregation weights encode a known signal correlation between `sku_consistency` and
+  `claim_evidence_consistency` (the latter derives its result from the former for WRONG_PRODUCT/
+  INCORRECT_ITEM claims) via a deliberately capped weight, not a statistical decorrelation --
+  documented in `app/aggregation/config.py` and RISK_REGISTER.md
+- No ₹ probability-of-fraud assumption or expected-loss/savings calculation exists yet --
+  `potential_exposure_inr` is just the claim's own value, not a risk-adjusted figure (Phase 2F)

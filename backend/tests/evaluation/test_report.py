@@ -17,7 +17,7 @@ def _build() -> dict:
 
 def test_report_includes_dataset_provenance_and_freeze_status():
     report = _build()
-    assert report["dataset"]["dataset_version"] == "eval-v1"
+    assert report["dataset"]["dataset_version"] == "eval-v2"
     assert report["dataset"]["development_case_count"] == len(DEVELOPMENT_CASES)
     assert report["dataset"]["frozen_holdout_case_count"] == len(FROZEN_HOLDOUT_CASES)
     assert report["dataset"]["frozen_holdout_integrity_intact"] is True

@@ -10,6 +10,7 @@ from app.api.analysis import router as analysis_router
 from app.api.catalog import router as catalog_router
 from app.api.claims import router as claims_router
 from app.api.evidence import router as evidence_router
+from app.api.risk_assessment import router as risk_assessment_router
 from app.config import get_settings
 from app.db import init_db
 from app.errors import AppError
@@ -29,14 +30,15 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Return Evidence Integrity Engine",
-    version="0.3.0-phase2b",
+    version="0.6.0-phase2e-b",
     description=(
-        "Phase 2B: three real, independently-explainable signals -- "
-        "baseline evidence quality, evidence reuse (pHash), and product/SKU "
-        "consistency (against a demo/development catalog). This API does "
-        "NOT yet implement AI-manipulation detection, claim/evidence "
-        "consistency, risk aggregation, an Evidence Integrity Score, or any "
-        "financial model -- see ARCHITECTURE.md for the full planned design."
+        "Phase 2E-B: five real, independently-explainable evidence-integrity signals "
+        "(baseline quality, evidence reuse, product/SKU consistency, claim/evidence "
+        "consistency, digital evidence integrity), now combined by a transparent, "
+        "deterministic risk aggregator into an Evidence Integrity Score, a LOW/MEDIUM/HIGH "
+        "risk tier, and a recommended action -- never a fraud determination. See "
+        "ARCHITECTURE.md and app/aggregation/ for the full design; the ₹ financial "
+        "(expected-loss/savings) model is not yet built -- see TODO.md."
     ),
     lifespan=lifespan,
 )
@@ -77,3 +79,4 @@ app.include_router(claims_router)
 app.include_router(evidence_router)
 app.include_router(analysis_router)
 app.include_router(catalog_router)
+app.include_router(risk_assessment_router)

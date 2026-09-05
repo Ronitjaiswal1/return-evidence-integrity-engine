@@ -44,7 +44,7 @@ MANIFEST_PATH = Path(__file__).resolve().parent / "frozen_holdout_manifest.json"
 # FROZEN_HOLDOUT_CASES content below and pasted here deliberately -- this is
 # not a placeholder and not invented; see test_manifest_freeze.py, which
 # fails loudly if this constant ever stops matching the real content.
-FROZEN_HOLDOUT_MANIFEST_SHA256 = "d866c993652f124988147a8470e94cb49a25951a236b5d7d90e2929dbc9af02d"
+FROZEN_HOLDOUT_MANIFEST_SHA256 = "cd5ef8698efee76c48e34fd91b25ccd94745aecf5c80bf4493f9a6f4bcae142c"
 
 FREEZE_DATE = "2026-09-05"
 

@@ -268,3 +268,104 @@ button:disabled {
   color: var(--color-muted);
   font-size: 0.9rem;
 }
+
+.risk-assessment {
+  background: var(--color-surface);
+  border: 2px solid var(--color-primary);
+  border-radius: 8px;
+  padding: 14px;
+  margin-bottom: 14px;
+}
+
+.risk-assessment-banner {
+  background: var(--color-warn-bg);
+  border: 1px solid var(--color-warn-border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 0.8rem;
+  margin-bottom: 12px;
+}
+
+.risk-assessment-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.risk-score-label {
+  display: block;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--color-muted);
+  margin-bottom: 2px;
+}
+
+.risk-score-value {
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.risk-tier-badge {
+  display: inline-block;
+  font-size: 0.95rem;
+  font-weight: 700;
+  padding: 2px 10px;
+  border-radius: 999px;
+}
+
+.risk-tier-low {
+  background: #e4f6ea;
+  color: #1b6b34;
+}
+
+.risk-tier-medium {
+  background: var(--color-warn-bg);
+  color: #8a6100;
+}
+
+.risk-tier-high {
+  background: var(--color-danger-bg);
+  color: var(--color-danger-text);
+}
+
+.risk-action-value {
+  font-weight: 600;
+}
+
+.risk-exposure-value {
+  font-weight: 600;
+}
+
+.risk-key-factors h5 {
+  margin: 0 0 4px;
+  font-size: 0.85rem;
+}
+
+.risk-key-factors ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.85rem;
+}
+
+.risk-factor-concern {
+  color: var(--color-danger-text);
+}
+
+.risk-factor-reassuring {
+  color: #1b6b34;
+}
+
+.risk-insufficient-note {
+  font-size: 0.8rem;
+  color: var(--color-muted);
+  font-style: italic;
+}
+
+.risk-assessment-meta {
+  font-size: 0.75rem;
+  color: var(--color-muted);
+  margin-top: 8px;
+  margin-bottom: 0;
+}

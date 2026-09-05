@@ -1,12 +1,40 @@
 {
+  "aggregation": {
+    "low_tier_min_score": 80.0,
+    "medium_tier_min_score": 55.0,
+    "min_coverage_for_low_tier": 0.5,
+    "signal_weights": {
+      "baseline_evidence_quality": {
+        "base_weight": 0.1,
+        "calibration_basis": "ENGINEERING_ASSUMPTION"
+      },
+      "claim_evidence_consistency": {
+        "base_weight": 0.2,
+        "calibration_basis": "ENGINEERING_ASSUMPTION"
+      },
+      "digital_evidence_integrity": {
+        "base_weight": 0.1,
+        "calibration_basis": "DEVELOPMENT_CALIBRATED"
+      },
+      "evidence_reuse": {
+        "base_weight": 0.3,
+        "calibration_basis": "DEVELOPMENT_CALIBRATED"
+      },
+      "sku_consistency": {
+        "base_weight": 0.3,
+        "calibration_basis": "DEVELOPMENT_CALIBRATED"
+      }
+    },
+    "version": "aggregation-v1"
+  },
   "dataset": {
-    "dataset_version": "eval-v1",
+    "dataset_version": "eval-v2",
     "development_case_count": 16,
     "freeze_date": "2026-09-05",
     "frozen_holdout_case_count": 10,
     "frozen_holdout_integrity_intact": true,
-    "frozen_holdout_manifest_sha256_computed_now": "d866c993652f124988147a8470e94cb49a25951a236b5d7d90e2929dbc9af02d",
-    "frozen_holdout_manifest_sha256_recorded": "d866c993652f124988147a8470e94cb49a25951a236b5d7d90e2929dbc9af02d",
+    "frozen_holdout_manifest_sha256_computed_now": "cd5ef8698efee76c48e34fd91b25ccd94745aecf5c80bf4493f9a6f4bcae142c",
+    "frozen_holdout_manifest_sha256_recorded": "cd5ef8698efee76c48e34fd91b25ccd94745aecf5c80bf4493f9a6f4bcae142c",
     "scenario_label_counts": {
       "development": {
         "CLAIM_EVIDENCE_MISMATCH": 1,
@@ -233,6 +261,44 @@
         "signal_name": "sku_consistency",
         "total_cases": 16
       }
+    },
+    "scenario_decision_performance": {
+      "auto_approve_rate": 0.5625,
+      "average_potential_exposure_inr_by_tier": {
+        "HIGH": 2500.0,
+        "LOW": 3833.33,
+        "MEDIUM": 2000.0
+      },
+      "confusion_matrix": {
+        "LOW": {
+          "LOW": 3
+        },
+        "LOW|MEDIUM": {
+          "LOW": 5
+        },
+        "MEDIUM": {
+          "MEDIUM": 1
+        },
+        "MEDIUM|HIGH": {
+          "HIGH": 3,
+          "MEDIUM": 2
+        }
+      },
+      "false_auto_approval_case_ids": [],
+      "false_high_risk_case_ids": [],
+      "harness_error_case_ids": [],
+      "labeled_cases": 14,
+      "manual_review_or_hold_rate": 0.4375,
+      "mismatched_case_ids": [],
+      "tier_distribution": {
+        "HIGH": 4,
+        "LOW": 9,
+        "MEDIUM": 3
+      },
+      "tier_match_rate": 1.0,
+      "tier_matches": 14,
+      "tier_mismatches": 0,
+      "total_cases": 16
     }
   },
   "frozen_holdout": {
@@ -427,16 +493,56 @@
         "signal_name": "sku_consistency",
         "total_cases": 10
       }
+    },
+    "scenario_decision_performance": {
+      "auto_approve_rate": 0.4,
+      "average_potential_exposure_inr_by_tier": {
+        "HIGH": 3000.0,
+        "LOW": 2625.0,
+        "MEDIUM": 8250.0
+      },
+      "confusion_matrix": {
+        "LOW": {
+          "LOW": 2
+        },
+        "LOW|MEDIUM": {
+          "LOW": 2
+        },
+        "MEDIUM": {
+          "MEDIUM": 1
+        },
+        "MEDIUM|HIGH": {
+          "HIGH": 1,
+          "MEDIUM": 3
+        }
+      },
+      "false_auto_approval_case_ids": [],
+      "false_high_risk_case_ids": [],
+      "harness_error_case_ids": [],
+      "labeled_cases": 9,
+      "manual_review_or_hold_rate": 0.6,
+      "mismatched_case_ids": [],
+      "tier_distribution": {
+        "HIGH": 2,
+        "LOW": 4,
+        "MEDIUM": 4
+      },
+      "tier_match_rate": 1.0,
+      "tier_matches": 9,
+      "tier_mismatches": 0,
+      "total_cases": 10
     }
   },
-  "generated_at_utc": "2026-09-05T18:11:57.106673+00:00",
+  "generated_at_utc": "2026-09-05T19:22:33.794842+00:00",
   "limitations": [
     "No real-world return-fraud ground truth exists for this project; every case here is synthetic and 'true by construction' (we know what we built it to look like), never 'true because it reflects real customer behavior.'",
     "26 hand-authored scenarios (16 development + 10 frozen holdout) is enough to sanity-check each signal's designed behavior on the cases it was built for, not enough for a statistically powered precision/recall estimate -- every ratio below should be read alongside its N, not in isolation.",
     "A signal's 'scenario match rate' or binary precision/recall measures agreement with THIS PROJECT'S OWN documented expected behavior, not agreement with any external or real-world label.",
     "The demo product catalog's flat-color, hard-edge reference images are a documented false-positive trigger for the digital-evidence-integrity signal (see RISK_REGISTER.md DEI-2) -- cases whose evidence is catalog-derived leave that signal unscored (labeled UNLABELED / not counted toward its coverage) rather than being forced into a metric the fixture type cannot fairly support. One case (DEV-015) deliberately keeps a real expectation on a similarly-affected fixture specifically to surface this as an observed finding -- see that case's mismatch in the digital_evidence_integrity confusion matrix below.",
     "This phase does not implement risk aggregation, an Evidence Integrity Score, or LOW/MEDIUM/HIGH tiering -- there is no combined-system metric to report, by design (see TODO.md Phase 2E-B).",
-    "The false-positive claim-value figures below are illustrative only, built from an assumed `claim_value_inr` per case, not an observed or validated financial figure -- the actual expected-loss/exposure methodology is explicitly future work (Phase 2E-B / financial model)."
+    "The false-positive claim-value figures below are illustrative only, built from an assumed `claim_value_inr` per case, not an observed or validated financial figure -- the actual expected-loss/exposure methodology is explicitly future work (see TODO.md's financial-model phase).",
+    "The 'scenario decision performance' figures (Phase 2E-B) measure the risk aggregator's tier decision against this project's own pre-registered expected tier per scenario -- NOT fraud -detection accuracy. No real fraud-outcome dataset exists to validate against.",
+    "aggregation-v1's weights and thresholds were selected using development scenarios only (see evaluation/calibrate_aggregation.py); the frozen holdout's scenario decision performance below is a one-time, post-lock measurement, never fed back into weight/threshold selection."
   ],
   "methodology": "All data in this report is DEMO/SYNTHETIC (see evaluation/schema.py's DataSource enum) -- deterministically generated, hand-curated evidence-integrity scenarios, not real merchant data and not real-world labeled return-fraud ground truth. No such dataset exists for this project (see ARCHITECTURE.md Section 11). Every metric below measures whether a SIGNAL's output matches this project's own documented, narrow claim for that signal on a CONTROLLED scenario -- e.g. whether the digital-evidence-integrity signal reports MANIPULATION_INDICATORS on a controlled splice fixture. No metric here measures, or may be cited as measuring, whether a customer committed return fraud. The frozen-holdout split (see evaluation/manifest.py) was never touched while any signal's thresholds were being chosen -- those thresholds were fixed in Phases 1 through 2D, before this evaluation protocol existed, using only hand-inspection of a handful of ad hoc fixtures documented in each phase's own PROJECT_STATE.md section; this phase's frozen holdout was authored afterward specifically so no future threshold change can be tuned against it.",
   "signals_evaluated": [

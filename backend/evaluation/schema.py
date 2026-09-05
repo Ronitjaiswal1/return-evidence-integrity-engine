@@ -126,6 +126,15 @@ class EvaluationCase:
     expected_claim_consistency_condition: Expectation = None
     expected_integrity_condition: Expectation = None
     expected_baseline_condition: Expectation = None
+    # Phase 2E-B: the expected final RiskTier ("LOW"/"MEDIUM"/"HIGH", or a
+    # tuple of acceptable tiers, or None when this case is a documented,
+    # already-understood exception -- see dataset.py's
+    # _EXPECTED_TIER_OVERRIDES). Pre-registered by scenario category BEFORE
+    # the aggregator was implemented/run against these cases -- never
+    # reverse-engineered from an observed score. See
+    # evaluation/calibrate_aggregation.py's module docstring for the
+    # procedural guarantee that this label was not adjusted after the fact.
+    expected_risk_tier: Expectation = None
     # ASSUMPTION, not an observed or calculated value -- a plausible order
     # value used only so the evaluation schema can support a future
     # false-positive-cost/exposure calculation (see report.py). Never
@@ -156,6 +165,7 @@ class EvaluationCase:
             ),
             "expected_integrity_condition": _expectation_to_json(self.expected_integrity_condition),
             "expected_baseline_condition": _expectation_to_json(self.expected_baseline_condition),
+            "expected_risk_tier": _expectation_to_json(self.expected_risk_tier),
             "claim_value_inr": self.claim_value_inr,
             "notes": self.notes,
         }

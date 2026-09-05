@@ -11,6 +11,7 @@ const sampleClaims: Claim[] = [
     claim_reason_category: "DAMAGED",
     claim_reason_text: null,
     product_sku: null,
+    claim_value_inr: null,
     status: "CREATED",
     created_at: new Date().toISOString(),
   },

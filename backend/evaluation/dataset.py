@@ -27,6 +27,8 @@ reviewed re-freeze (a new `DATASET_VERSION`), never a routine edit.
 """
 from __future__ import annotations
 
+import dataclasses
+
 from evaluation.schema import (
     DataSource,
     EvaluationCase,
@@ -36,7 +38,7 @@ from evaluation.schema import (
     SplitName,
 )
 
-DATASET_VERSION = "eval-v1"
+DATASET_VERSION = "eval-v2"  # bumped from eval-v1: added expected_risk_tier (Phase 2E-B), re-frozen
 
 # Anchor for anything in evaluation/fixtures.py that involves pixel-level
 # pseudo-randomness (the "natural photo" noise generator). Individual cases
@@ -112,7 +114,7 @@ def _metadata_injected(seed: int, software_marker: str) -> EvidenceFixtureSpec:
 _NOT_SCORED = None
 
 
-DEVELOPMENT_CASES: tuple[EvaluationCase, ...] = (
+_DEVELOPMENT_CASES_RAW: tuple[EvaluationCase, ...] = (
     EvaluationCase(
         case_id="DEV-001",
         split=_DEV,
@@ -383,7 +385,7 @@ DEVELOPMENT_CASES: tuple[EvaluationCase, ...] = (
 )
 
 
-FROZEN_HOLDOUT_CASES: tuple[EvaluationCase, ...] = (
+_FROZEN_HOLDOUT_CASES_RAW: tuple[EvaluationCase, ...] = (
     EvaluationCase(
         case_id="HOLD-001",
         split=_HOLD,
@@ -546,6 +548,59 @@ FROZEN_HOLDOUT_CASES: tuple[EvaluationCase, ...] = (
         "reused across two unrelated claims for the same correct product (see DEV-016's note).",
     ),
 )
+
+
+# --- Phase 2E-B: expected final risk-tier labels ---------------------------
+#
+# Pre-registered here, by SCENARIO CATEGORY, before app.aggregation was
+# implemented or run against a single one of these cases. This mapping is
+# never edited in response to an observed aggregator score -- see
+# evaluation/calibrate_aggregation.py's module docstring for how weights are
+# allowed to change (development set only) without ever touching these
+# labels, and RISK_REGISTER.md's "Risk Aggregation" section for why that
+# separation matters.
+#
+# Tuples are used wherever the scenario legitimately admits more than one
+# defensible tier -- e.g. a single strong concern signal amid otherwise
+# clean evidence is documented (task brief Section 9) as NOT automatically
+# HIGH, so REUSED_EVIDENCE_EXACT etc. accept MEDIUM or HIGH rather than
+# asserting one exact tier a reasonable design could legitimately land
+# either side of.
+_DEFAULT_EXPECTED_TIER_BY_LABEL: dict[ScenarioLabel, str | tuple[str, ...]] = {
+    ScenarioLabel.CLEAN_LEGITIMATE: "LOW",
+    ScenarioLabel.REUSED_EVIDENCE_EXACT: ("MEDIUM", "HIGH"),
+    ScenarioLabel.REUSED_EVIDENCE_RECOMPRESSED: ("MEDIUM", "HIGH"),
+    ScenarioLabel.SKU_MISMATCH: ("MEDIUM", "HIGH"),
+    ScenarioLabel.CLAIM_EVIDENCE_MISMATCH: ("MEDIUM", "HIGH"),
+    ScenarioLabel.DIGITAL_INTEGRITY_ANOMALY: ("MEDIUM", "HIGH"),
+    ScenarioLabel.INSUFFICIENT_EVIDENCE: "MEDIUM",
+    ScenarioLabel.HARD_NEGATIVE: ("LOW", "MEDIUM"),
+}
+
+# The three documented exceptions: cases deliberately built to demonstrate a
+# KNOWN, ALREADY-DOCUMENTED signal limitation (RISK_REGISTER.md DEI-2 /
+# REUSE-2) firing correctly. Scoring a "should be LOW" expectation against
+# them would just re-assert the same known limitation as a fresh finding;
+# None means "not scored for tier" (excluded from tier coverage/metrics),
+# exactly like `_NOT_SCORED` above for per-signal expectations.
+_EXPECTED_TIER_OVERRIDES: dict[str, str | tuple[str, ...] | None] = {
+    "DEV-015": None,  # screenshot-like image -- known digital_evidence_integrity false positive (DEI-2)
+    "DEV-016": None,  # legitimately-repeated reference photo -- known reuse flag (REUSE-2)
+    "HOLD-010": None,  # same as DEV-016, in the frozen holdout
+}
+
+
+def _with_expected_tier(case: EvaluationCase) -> EvaluationCase:
+    tier = (
+        _EXPECTED_TIER_OVERRIDES[case.case_id]
+        if case.case_id in _EXPECTED_TIER_OVERRIDES
+        else _DEFAULT_EXPECTED_TIER_BY_LABEL[case.scenario_label]
+    )
+    return dataclasses.replace(case, expected_risk_tier=tier)
+
+
+DEVELOPMENT_CASES: tuple[EvaluationCase, ...] = tuple(_with_expected_tier(c) for c in _DEVELOPMENT_CASES_RAW)
+FROZEN_HOLDOUT_CASES: tuple[EvaluationCase, ...] = tuple(_with_expected_tier(c) for c in _FROZEN_HOLDOUT_CASES_RAW)
 
 
 def all_cases() -> tuple[EvaluationCase, ...]:

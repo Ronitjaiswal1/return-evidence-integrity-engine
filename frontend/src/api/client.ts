@@ -1,4 +1,12 @@
-import type { AnalysisReport, Claim, ClaimDetail, ClaimReasonCategory, Evidence, Product } from "../types";
+import type {
+  AnalysisReport,
+  Claim,
+  ClaimDetail,
+  ClaimReasonCategory,
+  Evidence,
+  Product,
+  RiskAssessment,
+} from "../types";
 
 const API_BASE_URL: string =
   (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE_URL ??
@@ -49,6 +57,7 @@ export interface CreateClaimPayload {
   claim_reason_category: ClaimReasonCategory;
   claim_reason_text: string | null;
   product_sku: string | null;
+  claim_value_inr: number | null;
 }
 
 export const api = {
@@ -84,4 +93,7 @@ export const api = {
 
   getAnalysis: (claimId: string, evidenceId: string) =>
     request<AnalysisReport>(`/api/claims/${claimId}/evidence/${evidenceId}/analysis`),
+
+  getRiskAssessment: (claimId: string, evidenceId: string) =>
+    request<RiskAssessment>(`/api/claims/${claimId}/evidence/${evidenceId}/risk-assessment`),
 };

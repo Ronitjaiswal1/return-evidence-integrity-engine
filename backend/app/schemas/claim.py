@@ -17,6 +17,12 @@ class ClaimCreate(BaseModel):
     # validated against the catalog here -- an unknown SKU is also a valid,
     # signal-level INSUFFICIENT_EVIDENCE case, not a request-validation error.
     product_sku: str | None = Field(default=None, max_length=64)
+    # Optional: the claimed order/return value in INR. Not required -- a
+    # claim with no recorded value simply gets no exposure figure from the
+    # risk aggregator (see app.aggregation.aggregator), never a fabricated
+    # one. Must be non-negative; a claim's value is never itself evidence of
+    # anything, so no upper bound is imposed here.
+    claim_value_inr: float | None = Field(default=None, ge=0)
 
 
 class ClaimRead(BaseModel):
@@ -27,6 +33,7 @@ class ClaimRead(BaseModel):
     claim_reason_category: ClaimReasonCategory
     claim_reason_text: str | None
     product_sku: str | None
+    claim_value_inr: float | None
     status: ClaimStatus
     created_at: datetime
 

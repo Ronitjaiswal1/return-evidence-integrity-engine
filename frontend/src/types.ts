@@ -40,6 +40,7 @@ export interface Claim {
   claim_reason_category: ClaimReasonCategory;
   claim_reason_text: string | null;
   product_sku: string | null;
+  claim_value_inr: number | null;
   status: ClaimStatus;
   created_at: string;
 }
@@ -95,4 +96,44 @@ export interface AnalysisReport {
   claim_id: string;
   evidence_id: string;
   signals: AnalysisResult[];
+}
+
+export type RiskTier = "LOW" | "MEDIUM" | "HIGH";
+
+export type RecommendedAction = "AUTO_APPROVE" | "MANUAL_REVIEW" | "HOLD_REQUEST_ADDITIONAL_EVIDENCE";
+
+export interface NormalizedSignal {
+  signal_name: string;
+  availability: "AVAILABLE" | "INSUFFICIENT_EVIDENCE" | "ERROR" | "MISSING";
+  normalized_risk: number;
+  confidence: number;
+  raw_status: string | null;
+  raw_value: number | null;
+}
+
+export interface KeyFactor {
+  signal_name: string;
+  direction: "CONCERN" | "REASSURING";
+  text: string;
+}
+
+// The combined, multi-signal risk assessment (Phase 2E-B) -- never a fraud
+// determination, see `explanation`'s fixed closing disclaimer. Computed
+// fresh on every request from already-persisted signal results; nothing
+// here is ever supplied by the client.
+export interface RiskAssessment {
+  claim_id: string;
+  evidence_id: string;
+  evidence_integrity_score: number | null;
+  risk_tier: RiskTier;
+  recommended_action: RecommendedAction;
+  coverage: number;
+  claim_value_inr: number | null;
+  potential_exposure_inr: number | null;
+  signals: NormalizedSignal[];
+  key_factors: KeyFactor[];
+  explanation: string;
+  insufficient_evidence_note: string | null;
+  aggregation_version: string;
+  analysis_timestamp: string;
 }

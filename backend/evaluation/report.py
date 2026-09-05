@@ -1,5 +1,5 @@
 """
-Evaluation report builder -- Phase 2E-A.
+Evaluation report builder -- Phase 2E-A, extended in Phase 2E-B.
 
 Produces one machine-readable (`dict`, dumped as JSON) and one
 human-readable (Markdown) report from a harness run over the development
@@ -7,6 +7,12 @@ and frozen-holdout splits. Every section is explicit about data provenance
 (see `evaluation.schema.DataSource`) and every metric that cannot be
 meaningfully computed is reported as the literal string "NOT_AVAILABLE" --
 see `metrics.py`'s module docstring for why.
+
+Phase 2E-B adds a "scenario decision performance" section per split (see
+`tier_metrics.py`) measuring the AGGREGATOR's final tier/action decision --
+deliberately never called "fraud detection accuracy" anywhere in this
+module, per the task brief's explicit instruction, since no real
+fraud-outcome ground truth exists for this project.
 """
 from __future__ import annotations
 
@@ -17,6 +23,7 @@ from evaluation.harness import CaseRunResult
 from evaluation.manifest import FREEZE_DATE, FROZEN_HOLDOUT_MANIFEST_SHA256, compute_manifest_hash, frozen_holdout_manifest
 from evaluation.metrics import ALL_SIGNALS, SCORED_SIGNALS, NOT_AVAILABLE, SignalMetrics, compute_all_signal_metrics
 from evaluation.schema import ScenarioLabel
+from evaluation.tier_metrics import TierMetrics, compute_tier_metrics
 
 METHODOLOGY_STATEMENT = (
     "All data in this report is DEMO/SYNTHETIC (see evaluation/schema.py's DataSource enum) -- "
@@ -57,7 +64,14 @@ LIMITATIONS_STATEMENT = [
     "TODO.md Phase 2E-B).",
     "The false-positive claim-value figures below are illustrative only, built from an assumed "
     "`claim_value_inr` per case, not an observed or validated financial figure -- the actual "
-    "expected-loss/exposure methodology is explicitly future work (Phase 2E-B / financial model).",
+    "expected-loss/exposure methodology is explicitly future work (see TODO.md's financial-model "
+    "phase).",
+    "The 'scenario decision performance' figures (Phase 2E-B) measure the risk aggregator's tier "
+    "decision against this project's own pre-registered expected tier per scenario -- NOT fraud "
+    "-detection accuracy. No real fraud-outcome dataset exists to validate against.",
+    "aggregation-v1's weights and thresholds were selected using development scenarios only (see "
+    "evaluation/calibrate_aggregation.py); the frozen holdout's scenario decision performance "
+    "below is a one-time, post-lock measurement, never fed back into weight/threshold selection.",
 ]
 
 
@@ -91,11 +105,17 @@ def _signal_metrics_to_dict(metrics: SignalMetrics) -> dict:
     }
 
 
+def _tier_metrics_to_dict(metrics: TierMetrics) -> dict:
+    return metrics.as_dict()
+
+
 def build_report(
     dev_results: list[CaseRunResult], holdout_results: list[CaseRunResult]
 ) -> dict:
     dev_metrics = compute_all_signal_metrics(dev_results)
     holdout_metrics = compute_all_signal_metrics(holdout_results)
+    dev_tier_metrics = compute_tier_metrics(dev_results)
+    holdout_tier_metrics = compute_tier_metrics(holdout_results)
 
     live_holdout_manifest = frozen_holdout_manifest()
     live_hash = compute_manifest_hash(live_holdout_manifest)
@@ -121,17 +141,38 @@ def build_report(
         "methodology": METHODOLOGY_STATEMENT,
         "signals_evaluated": list(ALL_SIGNALS),
         "signals_with_binary_flag_metrics": list(SCORED_SIGNALS),
+        "aggregation": _aggregation_config_summary(),
         "development": {
             "case_count": len(dev_results),
             "metrics": {name: _signal_metrics_to_dict(m) for name, m in dev_metrics.items()},
+            "scenario_decision_performance": _tier_metrics_to_dict(dev_tier_metrics),
             "harness_errors": [r.case.case_id for r in dev_results if r.error],
         },
         "frozen_holdout": {
             "case_count": len(holdout_results),
             "metrics": {name: _signal_metrics_to_dict(m) for name, m in holdout_metrics.items()},
+            "scenario_decision_performance": _tier_metrics_to_dict(holdout_tier_metrics),
             "harness_errors": [r.case.case_id for r in holdout_results if r.error],
         },
         "limitations": LIMITATIONS_STATEMENT,
+    }
+
+
+def _aggregation_config_summary() -> dict:
+    from app.aggregation.config import AGGREGATION_V1
+
+    return {
+        "version": AGGREGATION_V1.version,
+        "low_tier_min_score": AGGREGATION_V1.low_tier_min_score,
+        "medium_tier_min_score": AGGREGATION_V1.medium_tier_min_score,
+        "min_coverage_for_low_tier": AGGREGATION_V1.min_coverage_for_low_tier,
+        "signal_weights": {
+            w.signal_name: {
+                "base_weight": w.base_weight,
+                "calibration_basis": w.calibration_basis.value,
+            }
+            for w in AGGREGATION_V1.signal_weights
+        },
     }
 
 
@@ -180,6 +221,20 @@ def render_markdown(report: dict) -> str:
         lines.append(f"| {label} | {dev_count} | {hold_count} |")
     lines.append("")
 
+    agg = report["aggregation"]
+    lines.append("## Risk aggregation configuration")
+    lines.append("")
+    lines.append(f"- Aggregation version: `{agg['version']}`")
+    lines.append(
+        f"- Tier thresholds: LOW >= {agg['low_tier_min_score']}, MEDIUM >= {agg['medium_tier_min_score']}, "
+        f"else HIGH (score range 0-100, 100 = strongest evidence integrity)"
+    )
+    lines.append(f"- Minimum coverage for a LOW tier: {agg['min_coverage_for_low_tier']}")
+    lines.append("- Signal weights:")
+    for signal_name, w in agg["signal_weights"].items():
+        lines.append(f"  - `{signal_name}`: {w['base_weight']} ({w['calibration_basis']})")
+    lines.append("")
+
     for split_key, split_title in (("development", "Development split"), ("frozen_holdout", "Frozen holdout split")):
         split = report[split_key]
         lines.append(f"## {split_title} results ({split['case_count']} cases)")
@@ -187,6 +242,40 @@ def render_markdown(report: dict) -> str:
         if split["harness_errors"]:
             lines.append(f"**Harness errors on:** {', '.join(split['harness_errors'])}")
             lines.append("")
+
+        tm = split["scenario_decision_performance"]
+        lines.append("### Scenario decision performance (aggregator tier, NOT fraud-detection accuracy)")
+        lines.append("")
+        lines.append(
+            f"- Tier scenario match rate: {_fmt(tm['tier_match_rate'])} ({tm['tier_matches']}/{tm['labeled_cases']})"
+        )
+        if tm["mismatched_case_ids"]:
+            lines.append(f"  - Mismatched cases: {', '.join(tm['mismatched_case_ids'])}")
+        lines.append(f"- Tier distribution: {tm['tier_distribution']}")
+        lines.append(f"- Auto-approve rate (LOW tier): {_fmt(tm['auto_approve_rate'])}")
+        lines.append(f"- Manual-review-or-hold rate (MEDIUM+HIGH tier): {_fmt(tm['manual_review_or_hold_rate'])}")
+        lines.append(
+            f"- False-auto-approval cases (LOW tier assigned, scenario expected review/hold): "
+            f"{', '.join(tm['false_auto_approval_case_ids']) or 'none'}"
+        )
+        lines.append(
+            f"- False-high-risk cases (HIGH tier assigned, scenario expected to stay clear of HIGH): "
+            f"{', '.join(tm['false_high_risk_case_ids']) or 'none'}"
+        )
+        lines.append("- Average potential exposure (INR) by tier (illustrative, assumption-based):")
+        for tier, value in tm["average_potential_exposure_inr_by_tier"].items():
+            lines.append(f"  - {tier}: {_fmt(value)}")
+        lines.append("")
+        lines.append("Tier confusion matrix (expected label -> actual tier counts):")
+        lines.append("")
+        if tm["confusion_matrix"]:
+            for expected_label, row in sorted(tm["confusion_matrix"].items()):
+                row_str = ", ".join(f"{tier}={count}" for tier, count in sorted(row.items()))
+                lines.append(f"- `{expected_label}` -> {row_str}")
+        else:
+            lines.append("- (no labeled cases in this split)")
+        lines.append("")
+
         for signal_name, m in split["metrics"].items():
             lines.append(f"### `{signal_name}`")
             lines.append("")
