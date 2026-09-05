@@ -40,7 +40,12 @@ def test_run_analysis_returns_report_with_both_signals(client):
     assert report["claim_id"] == claim_id
     assert report["evidence_id"] == evidence_id
     signal_names = {s["signal_name"] for s in report["signals"]}
-    assert signal_names == {"baseline_evidence_quality", "evidence_reuse", "sku_consistency"}
+    assert signal_names == {
+        "baseline_evidence_quality",
+        "evidence_reuse",
+        "sku_consistency",
+        "claim_evidence_consistency",
+    }
 
     baseline = _signal(report, "baseline_evidence_quality")
     for field in (
@@ -218,3 +223,104 @@ def test_claim_create_and_read_round_trips_product_sku(client):
 
     fetched = client.get(f"/api/claims/{created['id']}").json()
     assert fetched["product_sku"] == "DEMO-PHONE-001"
+
+
+def test_claim_evidence_consistency_full_path_wrong_product_match(client):
+    """create claim with claim type -> upload evidence -> analyze -> verify
+    claim/evidence signal (Phase 2C's core scenario)."""
+    claim_id = client.post(
+        "/api/claims",
+        json={
+            "order_reference": "ORD-CEC-1",
+            "claim_reason_category": "WRONG_ITEM",
+            "product_sku": "DEMO-SHOE-001",
+        },
+    ).json()["id"]
+
+    evidence = client.post(
+        f"/api/claims/{claim_id}/evidence",
+        files={"file": ("shoe.jpg", _catalog_image_bytes("DEMO-SHOE-001"), "image/jpeg")},
+    ).json()
+
+    report = client.post(f"/api/claims/{claim_id}/evidence/{evidence['id']}/analysis").json()
+
+    claim_evidence = _signal(report, "claim_evidence_consistency")
+    assert claim_evidence["signal_status"] == "CLAIM_CONSISTENT"
+    assert claim_evidence["raw_signals"]["claim_category"] == "WRONG_PRODUCT"
+    assert claim_evidence["model_version"] == "claim-evidence-consistency-v1"
+    assert "fraud" not in claim_evidence["explanation"].lower() or "not a fraud" in claim_evidence["explanation"].lower()
+
+
+def test_claim_evidence_consistency_full_path_wrong_product_mismatch(client):
+    claim_id = client.post(
+        "/api/claims",
+        json={
+            "order_reference": "ORD-CEC-2",
+            "claim_reason_category": "WRONG_ITEM",
+            "product_sku": "DEMO-SHOE-001",
+        },
+    ).json()["id"]
+
+    evidence = client.post(
+        f"/api/claims/{claim_id}/evidence",
+        files={"file": ("wrong.jpg", _catalog_image_bytes("DEMO-COFFEEMAKER-001"), "image/jpeg")},
+    ).json()
+
+    report = client.post(f"/api/claims/{claim_id}/evidence/{evidence['id']}/analysis").json()
+
+    claim_evidence = _signal(report, "claim_evidence_consistency")
+    assert claim_evidence["signal_status"] == "CLAIM_EVIDENCE_MISMATCH"
+
+
+def test_claim_evidence_consistency_full_path_damaged_claim(client):
+    claim_id = client.post(
+        "/api/claims",
+        json={"order_reference": "ORD-CEC-3", "claim_reason_category": "DAMAGED"},
+    ).json()["id"]
+
+    evidence = client.post(
+        f"/api/claims/{claim_id}/evidence",
+        files={"file": ("photo.jpg", make_image_bytes(width=800, height=600, checker=True), "image/jpeg")},
+    ).json()
+
+    report = client.post(f"/api/claims/{claim_id}/evidence/{evidence['id']}/analysis").json()
+
+    claim_evidence = _signal(report, "claim_evidence_consistency")
+    assert claim_evidence["signal_status"] in ("CLAIM_REVIEW", "CLAIM_CONSISTENT")
+    assert claim_evidence["raw_signals"]["claim_category"] == "DAMAGED_PRODUCT"
+
+
+def test_claim_evidence_consistency_full_path_unknown_category(client):
+    claim_id = client.post(
+        "/api/claims",
+        json={"order_reference": "ORD-CEC-4", "claim_reason_category": "OTHER"},
+    ).json()["id"]
+
+    evidence = client.post(
+        f"/api/claims/{claim_id}/evidence",
+        files={"file": ("photo.jpg", make_image_bytes(), "image/jpeg")},
+    ).json()
+
+    report = client.post(f"/api/claims/{claim_id}/evidence/{evidence['id']}/analysis").json()
+
+    claim_evidence = _signal(report, "claim_evidence_consistency")
+    assert claim_evidence["signal_status"] == "INSUFFICIENT_EVIDENCE"
+    assert claim_evidence["signal_value"] is None
+
+
+def test_all_four_signals_present_in_report(client):
+    claim_id = client.post("/api/claims", json={"order_reference": "ORD-CEC-5"}).json()["id"]
+    evidence = client.post(
+        f"/api/claims/{claim_id}/evidence",
+        files={"file": ("photo.jpg", make_image_bytes(), "image/jpeg")},
+    ).json()
+
+    report = client.post(f"/api/claims/{claim_id}/evidence/{evidence['id']}/analysis").json()
+
+    signal_names = {s["signal_name"] for s in report["signals"]}
+    assert signal_names == {
+        "baseline_evidence_quality",
+        "evidence_reuse",
+        "sku_consistency",
+        "claim_evidence_consistency",
+    }

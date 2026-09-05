@@ -86,10 +86,30 @@ const skuSignal: AnalysisResult = {
   model_version: "sku-consistency-v1",
 };
 
+const claimEvidenceSignal: AnalysisResult = {
+  id: "an-4",
+  claim_id: "claim-1",
+  evidence_id: "ev-1",
+  signal_name: "claim_evidence_consistency",
+  signal_value: null,
+  signal_status: "CLAIM_REVIEW",
+  explanation:
+    "The submitted evidence is readable and processable, but the current baseline cannot " +
+    "establish that visible physical damage may be present with sufficient confidence from " +
+    "image analysis alone. Manual verification is recommended.",
+  raw_signals: {
+    claim_category: "DAMAGED_PRODUCT",
+    expected_evidence: "visible physical damage may be present",
+    supporting_signals: { baseline_evidence_quality_status: "BASELINE_ONLY" },
+  },
+  analysis_timestamp: new Date().toISOString(),
+  model_version: "claim-evidence-consistency-v1",
+};
+
 const analysisReport: AnalysisReport = {
   claim_id: "claim-1",
   evidence_id: "ev-1",
-  signals: [baselineSignal, reuseSignal, skuSignal],
+  signals: [baselineSignal, reuseSignal, skuSignal, claimEvidenceSignal],
 };
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -155,6 +175,14 @@ describe("ClaimDetail upload -> analyze -> result flow", () => {
     expect(screen.getByText("SKU MATCH")).toBeInTheDocument();
     expect(screen.getByTestId("signal-claimed-sku")).toHaveTextContent("DEMO-SHOE-001");
     expect(screen.getByText(/not independently validated as a fraud classifier/i)).toBeInTheDocument();
+
+    // Fourth signal (Phase 2C): Claim / Evidence Consistency.
+    expect(screen.getByTestId("signal-card-claim_evidence_consistency")).toBeInTheDocument();
+    expect(screen.getByText("Claim / Evidence Consistency")).toBeInTheDocument();
+    expect(screen.getByText("CLAIM REVIEW")).toBeInTheDocument();
+    expect(screen.getByTestId("signal-claim-category")).toHaveTextContent("Damaged Product");
+    // No fabricated value shown when the signal genuinely has none to report.
+    expect(screen.queryByTestId("signal-value-claim_evidence_consistency")).not.toBeInTheDocument();
 
     // Careful, non-accusatory language: no fraud claim, explicit "not proof" framing.
     expect(screen.getByText(/evidence integrity signals/i)).toBeInTheDocument();

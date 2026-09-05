@@ -4,20 +4,22 @@ A defensive merchant risk system for evaluating return/refund evidence. See `ARC
 the full design, `PROJECT_STATE.md` for the current build status, `IMPLEMENTATION_PLAN.md` for the
 phased build order, and `RISK_REGISTER.md` for tracked risks.
 
-**Current status: Phase 2B.** Three real signals are implemented end-to-end — a baseline
+**Current status: Phase 2C.** Four real signals are implemented end-to-end — a baseline
 evidence-quality check (sharpness + resolution), an evidence-reuse (recycling) check
-(perceptual-hash similarity against previously submitted evidence), and a product/SKU consistency
-check (visual similarity against a small demo product catalog). The full four-signal Evidence
-Integrity Score (manipulation, reuse, SKU consistency, claim/evidence consistency) plus risk
-tiering and the ₹ financial model described in `ARCHITECTURE.md` are **not yet built**. Nothing in
-this codebase claims to detect fraud yet — see `TODO.md` for exactly what remains.
+(perceptual-hash similarity against previously submitted evidence), a product/SKU consistency
+check (visual similarity against a small demo product catalog), and a claim/evidence consistency
+check (does the evidence support the stated return reason). Risk aggregation, the LOW/MEDIUM/HIGH
+tier, and the ₹ financial model described in `ARCHITECTURE.md` are **not yet built**, and
+AI-manipulation detection (Signal 1) remains unimplemented. Nothing in this codebase claims to
+detect fraud yet — see `TODO.md` for exactly what remains.
 
 ## What works right now
 
-Merchant → create/select a return claim (optionally tagging it with a demo-catalog product SKU) →
-upload an evidence photo → backend validates and preprocesses it → runs all three implemented
-signals (evidence quality, evidence reuse, SKU consistency) → frontend displays all three structured
-results independently. This is a real, working vertical slice, not a mock.
+Merchant → create/select a return claim (optionally tagging it with a claim reason and a
+demo-catalog product SKU) → upload an evidence photo → backend validates and preprocesses it → runs
+all four implemented signals (evidence quality, evidence reuse, SKU consistency, claim/evidence
+consistency) → frontend displays all four structured results independently. This is a real, working
+vertical slice, not a mock.
 
 ## The evidence-reuse signal
 
@@ -98,11 +100,66 @@ Or manually, via the API: `GET /api/catalog/products` to see the demo catalog, c
 `product_sku` set to one of those SKUs, upload evidence, then `POST .../analysis` and check the
 `sku_consistency` signal in the response.
 
+## The claim/evidence consistency signal
+
+**How claims are classified:** every claim's existing `claim_reason_category` (and, for two
+categories with no direct schema equivalent, keyword matching on its free-text
+`claim_reason_text`) is mapped onto a small fixed taxonomy: `DAMAGED_PRODUCT`, `WRONG_PRODUCT`,
+`MISSING_PART`, `DEFECTIVE_PRODUCT`, `INCORRECT_ITEM`, `EMPTY_PACKAGE`, `OTHER`. See
+`app/claims/taxonomy.py` for the exact mapping and its documented limits (the keyword lists for
+`MISSING_PART`/`EMPTY_PACKAGE` are small and English-only).
+
+**What it does:** for each taxonomy category, the signal has a structured expectation of what the
+evidence should be able to show, and evaluates the actual evidence against it:
+
+- `WRONG_PRODUCT` / `INCORRECT_ITEM` — reuses the *existing* product/SKU consistency signal's
+  result rather than re-implementing product comparison: `SKU_MATCH` → `CLAIM_CONSISTENT`,
+  `SKU_MISMATCH` → `CLAIM_EVIDENCE_MISMATCH`, `SKU_REVIEW` → `CLAIM_REVIEW`, and no usable SKU
+  signal → `INSUFFICIENT_EVIDENCE`.
+- `DAMAGED_PRODUCT`, `DEFECTIVE_PRODUCT`, `MISSING_PART`, `EMPTY_PACKAGE` — the deterministic
+  baseline does **not** attempt to detect damage, defects, missing parts, or empty packaging from
+  pixels; there is no genuine, validated way to do that with classical image processing. It only
+  checks whether the evidence is legible at all (reusing the baseline evidence-quality signal's own
+  result). Legible evidence for these categories returns `CLAIM_REVIEW` — an honest "a human should
+  look at this, the evidence can't be automatically verified against the claim" — rather than a
+  fabricated verdict. Illegible evidence returns `INSUFFICIENT_EVIDENCE`.
+- `OTHER` (and any unrecognized category) — always `INSUFFICIENT_EVIDENCE`; there is nothing
+  structured to check it against.
+
+**Two-layer design:** the rule/taxonomy baseline above (Layer 1) always runs and needs no model.
+A second, optional layer — a `ClaimEvidenceSemanticAnalyzer` interface for a future VLM/semantic
+model that could, e.g., genuinely observe "package appears empty" or "visible damage present" from
+the image — is defined in `app/signals/claim_evidence_consistency.py` and fully wired into the
+interpretation logic, but **no real implementation of it ships in this build** (no paid API, no
+credentials, no heavy model download were justified for this phase). It defaults to a `NullSemanticAnalyzer`
+that always reports itself unavailable, so Layer 1's honest `CLAIM_REVIEW`/`INSUFFICIENT_EVIDENCE`
+behavior is exactly what you'll see today. `claim_consistency_semantic_analysis_enabled` in
+`app/config.py` documents this as off-by-default future work.
+
+**What it does NOT prove:** whether the customer's claimed damage, defect, missing part, or empty
+package is real. `CLAIM_REVIEW` means *"the evidence is legible but this baseline cannot verify the
+specific claim from it — check manually,"* never *"the claim is false"* or *"fraud detected."* Even
+`CLAIM_EVIDENCE_MISMATCH` (only reachable today via the SKU-consistency path) carries the same
+caveats as the underlying SKU signal. See `RISK_REGISTER.md`'s "Claim/Evidence Consistency Signal"
+section for the full list of known limitations.
+
+### Testing the claim/evidence-consistency signal specifically
+
+```bash
+cd backend && source .venv/bin/activate
+pytest tests/unit/test_claim_taxonomy.py tests/unit/test_claim_evidence_consistency_signal.py -v
+```
+
+Or manually, via the API: create a claim with a `claim_reason_category` (and optionally
+`product_sku`), upload evidence, `POST .../analysis`, and check the `claim_evidence_consistency`
+signal in the response — its `raw_signals.claim_category` shows which taxonomy bucket the claim was
+mapped to.
+
 ## Repository layout
 
 ```
-backend/    FastAPI application (Phase 2B API + 3 signals + demo catalog + tests)
-frontend/   React + Vite dashboard (Phase 2B UI + tests)
+backend/    FastAPI application (Phase 2C API + 4 signals + demo catalog + tests)
+frontend/   React + Vite dashboard (Phase 2C UI + tests)
 ARCHITECTURE.md, PROJECT_STATE.md, IMPLEMENTATION_PLAN.md, RISK_REGISTER.md
 ```
 
@@ -150,7 +207,7 @@ file-based routing actually becomes useful.
 
 ## Running tests
 
-Backend (91 tests: unit + API):
+Backend (131 tests: unit + API):
 
 ```bash
 cd backend
@@ -168,7 +225,6 @@ npm test
 ## What this build deliberately does NOT do
 
 - It does not detect AI-generated or manipulated images (Signal 1 — not implemented).
-- It does not check evidence against the claimed damage description (Signal 4 — not implemented).
 - It does not compute an Evidence Integrity Score, a risk tier, or a ₹ exposure estimate — there is
   no aggregator yet; each signal is reported independently.
 - It does not make or recommend an approve/deny decision.
@@ -178,8 +234,14 @@ npm test
   descriptor only), is not robust to full-frame rotation or cluttered backgrounds, cannot reliably
   distinguish two visually-similar-but-different products, and compares against a 5-item
   programmatically-generated demo catalog — never real merchant photography.
+- Its claim/evidence-consistency signal does not detect damage, defects, missing parts, or empty
+  packaging from pixels — no semantic/VLM layer is wired up in this build, so `DAMAGED_PRODUCT`,
+  `DEFECTIVE_PRODUCT`, `MISSING_PART`, and `EMPTY_PACKAGE` claims honestly resolve to `CLAIM_REVIEW`
+  (legible evidence) or `INSUFFICIENT_EVIDENCE` (illegible evidence) rather than a fabricated
+  verdict, and its `MISSING_PART`/`EMPTY_PACKAGE` classification depends on a small, English-only
+  keyword list applied to free-text claim reasons.
 
-All of the above are later-phase work per `ARCHITECTURE.md` and `IMPLEMENTATION_PLAN.md`. The three
-signals that exist (`baseline_evidence_quality`, `evidence_reuse`, `sku_consistency`) each answer one
-narrow, literally-true question about the evidence — never "is this claim fraudulent" — and say so
-explicitly in every result they return.
+All of the above are later-phase work per `ARCHITECTURE.md` and `IMPLEMENTATION_PLAN.md`. The four
+signals that exist (`baseline_evidence_quality`, `evidence_reuse`, `sku_consistency`,
+`claim_evidence_consistency`) each answer one narrow, literally-true question about the evidence —
+never "is this claim fraudulent" — and say so explicitly in every result they return.

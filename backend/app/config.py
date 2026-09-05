@@ -88,6 +88,19 @@ class Settings(BaseSettings):
     sku_review_min_similarity: float = 0.75
     sku_consistency_model_version: str = "sku-consistency-v1"
 
+    # Claim/evidence consistency signal settings -- Phase 2C. Layer 1 (the
+    # deterministic taxonomy/rule baseline, app/claims/taxonomy.py +
+    # app/signals/claim_evidence_consistency.py) always runs and needs no
+    # configuration. Layer 2 (optional semantic-analyzer assistance) is
+    # OFF by default and stays off unless a real analyzer is registered in
+    # code -- there is no VLM/LLM client wired into this project, no API key
+    # handling, and no paid external dependency added by this phase (see
+    # PROJECT_STATE.md "VLM support status"). This flag exists so a future
+    # phase can gate a real analyzer behind an explicit, documented,
+    # env-controlled switch rather than always-on-by-default.
+    claim_consistency_semantic_analysis_enabled: bool = False
+    claim_consistency_model_version: str = "claim-evidence-consistency-v1"
+
     cors_origins: tuple[str, ...] = ("http://localhost:5173", "http://127.0.0.1:5173")
 
 

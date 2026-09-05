@@ -123,7 +123,12 @@ def test_get_latest_analysis_report_returns_both_signals(db, settings):
 
     report = analysis_service.get_latest_analysis_report(db, claim.id, evidence.id)
     names = {r.signal_name for r in report}
-    assert names == {"baseline_evidence_quality", "evidence_reuse", "sku_consistency"}
+    assert names == {
+        "baseline_evidence_quality",
+        "evidence_reuse",
+        "sku_consistency",
+        "claim_evidence_consistency",
+    }
 
 
 def test_rerunning_analysis_reports_only_latest_rows(db, settings):
@@ -212,3 +217,67 @@ def test_catalog_lookup_handles_no_sku(db, settings):
     lookup = analysis_service._lookup_catalog(db, None)
     assert lookup.claimed_sku is None
     assert lookup.product_found is False
+
+
+# --- Claim/evidence consistency, end to end through run_analysis ------------
+
+
+def _claim_evidence_result(records):
+    matches = [r for r in records if r.signal_name == "claim_evidence_consistency"]
+    assert matches, "claim_evidence_consistency signal did not run"
+    return matches[0]
+
+
+def test_damaged_product_with_valid_evidence_is_review_or_consistent(db, settings):
+    """No real semantic layer is wired up in this phase, so the honest
+    result is CLAIM_REVIEW -- asserted loosely per the task brief's own
+    framing ("CLAIM_REVIEW or CLAIM_CONSISTENT depending on actual
+    implemented evidence features") rather than pinned to one exact value,
+    since a future Layer 2 could legitimately change this."""
+    claim, evidence = _upload(db, settings, "ORD-CEC-DAMAGE")
+    records = analysis_service.run_analysis(db, claim, evidence, settings)
+
+    result = _claim_evidence_result(records)
+    assert result.signal_status in ("CLAIM_REVIEW", "CLAIM_CONSISTENT")
+    assert result.raw_signals["claim_category"] == "DAMAGED_PRODUCT"
+
+
+def test_wrong_product_with_matching_sku_is_claim_consistent(db, settings):
+    claim, evidence = _upload_with_sku(
+        db, settings, "ORD-CEC-MATCH", "DEMO-SHOE-001", _catalog_image_bytes("DEMO-SHOE-001")
+    )
+    claim.claim_reason_category = ClaimReasonCategory.WRONG_ITEM
+    db.commit()
+
+    records = analysis_service.run_analysis(db, claim, evidence, settings)
+
+    result = _claim_evidence_result(records)
+    assert result.signal_status == "CLAIM_CONSISTENT"
+    assert result.raw_signals["claim_category"] == "WRONG_PRODUCT"
+
+
+def test_wrong_product_with_sku_mismatch_is_claim_evidence_mismatch(db, settings):
+    claim, evidence = _upload_with_sku(
+        db, settings, "ORD-CEC-MISMATCH", "DEMO-SHOE-001", _catalog_image_bytes("DEMO-COFFEEMAKER-001")
+    )
+    claim.claim_reason_category = ClaimReasonCategory.WRONG_ITEM
+    db.commit()
+
+    records = analysis_service.run_analysis(db, claim, evidence, settings)
+
+    result = _claim_evidence_result(records)
+    assert result.signal_status == "CLAIM_EVIDENCE_MISMATCH"
+    sku_result = next(r for r in records if r.signal_name == "sku_consistency")
+    assert sku_result.signal_status == "SKU_MISMATCH"
+
+
+def test_unknown_other_claim_is_insufficient_evidence(db, settings):
+    claim, evidence = _upload(db, settings, "ORD-CEC-OTHER")
+    claim.claim_reason_category = ClaimReasonCategory.OTHER
+    db.commit()
+
+    records = analysis_service.run_analysis(db, claim, evidence, settings)
+
+    result = _claim_evidence_result(records)
+    assert result.signal_status == "INSUFFICIENT_EVIDENCE"
+    assert result.signal_value is None

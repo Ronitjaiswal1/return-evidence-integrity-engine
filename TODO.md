@@ -96,46 +96,87 @@ phase progresses; don't let it drift from what's actually merged.
       (`INSUFFICIENT_EVIDENCE`, value `null`); full UI flow screenshotted showing all three signal
       cards together, including the SKU card's `SKU: DEMO-SHOE-001` / similarity / status display
 
-## Phase 2C (proposed next) — Claim/Evidence Consistency Signal — NOT STARTED
+## Phase 2C — Claim/Evidence Consistency Signal — DONE (this commit)
 
-- [ ] Signal 4 (Claim/Evidence Consistency): rule/keyword baseline mapping claim reason category to
-      an expected visual signature, then VLM-assisted structured damage-taxonomy classification for
-      ambiguous cases (`ARCHITECTURE.md` §5.4) — this is the last of the four named signals
+- [x] Signal 4 (`claim_evidence_consistency`), the last of the four named signals from
+      `ARCHITECTURE.md` — a two-layer design where Layer 1 (deterministic taxonomy/rule baseline)
+      always runs and works completely independently; Layer 2 (optional semantic-analyzer
+      assistance) is an interface only, shipped disabled (see "VLM support status" below)
+- [x] Claim taxonomy (`app/claims/taxonomy.py`): 7 categories (DAMAGED_PRODUCT, WRONG_PRODUCT,
+      MISSING_PART, DEFECTIVE_PRODUCT, INCORRECT_ITEM, EMPTY_PACKAGE, OTHER), mapped from the
+      existing `ClaimReasonCategory` (5 values) plus a fixed keyword list against free-text
+      `claim_reason_text` for the two categories the coarse dropdown can't represent
+      (MISSING_PART, EMPTY_PACKAGE) — `ClaimReasonCategory` itself deliberately NOT extended this
+      phase (see the module docstring for why)
+- [x] Evidence expectations per category, each honest about whether it's checkable at all: only
+      WRONG_PRODUCT/INCORRECT_ITEM get a real quantitative answer (deferred to the already-computed
+      SKU-consistency result, never recomputed); DAMAGED_PRODUCT/DEFECTIVE_PRODUCT/MISSING_PART/
+      EMPTY_PACKAGE land at `CLAIM_REVIEW` (evidence legible, semantics not verifiable from pixels
+      alone) or `INSUFFICIENT_EVIDENCE` (evidence illegible); OTHER always
+      `INSUFFICIENT_EVIDENCE` (no taxonomy expectation defined)
+- [x] `EvidenceContext` extended with `UpstreamSignalSummary` for both `baseline_quality_result` and
+      `sku_consistency_result` -- both signals are computed once in `run_analysis`, before the
+      registry loop, specifically so Signal 4 never recomputes either algorithm
+- [x] Optional Layer 2 interface (`ClaimEvidenceSemanticAnalyzer`, `SemanticObservation`) with a
+      `NullSemanticAnalyzer` default that always reports itself unavailable -- no VLM/LLM client, no
+      API key, no paid dependency added this phase; tested via a fake stub analyzer to prove the
+      interpretation logic is real, not vaporware, without claiming any production model exists
+- [x] Backend tests: 131 passing (105 unchanged + 26 new: taxonomy mapping, signal logic for all
+      four statuses including the SKU-deferral path and both illegible/unknown-category insufficient
+      paths, the optional-analyzer interface with a stub, service-level and API-level end-to-end
+      scenarios) -- all Phase 1/2A/2B tests unchanged in behavior
+- [x] Frontend tests: 7 passing (updated for the four-signal report; asserts no fabricated value is
+      shown when the signal genuinely has none)
+- [x] Verified manually end-to-end: curl scenarios for a WRONG_ITEM claim with matching-SKU evidence
+      (`CLAIM_CONSISTENT`), a DAMAGED claim with legible-but-ambiguous evidence (`CLAIM_REVIEW`), a
+      WRONG_ITEM claim with unrelated evidence (`CLAIM_EVIDENCE_MISMATCH`, via a real `SKU_MISMATCH`
+      underneath), and an OTHER claim (`INSUFFICIENT_EVIDENCE`); full UI flow screenshotted showing
+      all four signal cards together in the requested order
+
+## Phase 2D (proposed next) — Risk Aggregation & Evidence Integrity Score — NOT STARTED
+
+- [ ] Risk aggregation: confidence-weighted combination of all four signals → Evidence Integrity
+      Score + LOW/MEDIUM/HIGH tier → AUTO APPROVE / MANUAL REVIEW / HOLD action mapping
+      (`ARCHITECTURE.md` §1.2, §5.5) — all four signals now exist; this is the first phase where
+      combining them into one score is actually in scope
+- [ ] Explanation/decision surface: a merchant-facing summary that cites which specific signals
+      drove the aggregate tier, building on each signal's existing per-signal explanation text
+- [ ] Financial model: ₹ exposure + expected loss/savings formulas (`ARCHITECTURE.md` §12)
+- [ ] Signal 1: AI-manipulation detection — still entirely unimplemented; `baseline_evidence_quality`
+      is a quality/usability check, explicitly not a substitute (see its own module docstring)
 - [ ] SKU-signal upgrade: embedding similarity (CLIP/SigLIP-class model) layered on top of (not
       replacing) the classical descriptor baseline, plus VLM-assist for the ambiguous score band
-      (`ARCHITECTURE.md` §5.3) -- deferred from 2B specifically to keep this phase's dependency
-      footprint light (see `app/imaging/product_features.py`'s docstring and RISK_REGISTER.md ENG-1)
-- [ ] SKU-signal robustness evaluation: this phase's tests cover crop/brightness/recompression
-      tolerance and rotation *non*-tolerance on 5 synthetic fixtures only; real product photography
-      (varied real backgrounds, real camera angles, real lighting) is untested
+      (`ARCHITECTURE.md` §5.3) -- deferred to keep dependency footprint light (see
+      `app/imaging/product_features.py`'s docstring and RISK_REGISTER.md ENG-1)
+- [ ] Claim/evidence-signal Layer 2: a real semantic analyzer implementing
+      `ClaimEvidenceSemanticAnalyzer` (see `app/signals/claim_evidence_consistency.py`) — the
+      interface and interpretation logic exist and are tested; no model is wired up yet
+- [ ] SKU-signal and reuse-signal robustness evaluation: current tests cover
+      crop/brightness/recompression tolerance and rotation *non*-tolerance on synthetic fixtures
+      only; real product photography (varied real backgrounds, real camera angles, real lighting)
+      is untested for both signals
 - [ ] Multi-reference-image support: the schema (`ProductReferenceImage`) already supports multiple
       images per SKU; only the selection policy (`_lookup_catalog` picks the earliest) is
       single-image. A real policy (best-of-N similarity, or an ensemble) is future work
-- [ ] Reuse-signal upgrade: embedding similarity (CLIP/SigLIP-class) + pgvector (or in-memory cosine
-      fallback), layered on top of the pHash baseline rather than replacing it
-- [ ] Reuse-signal robustness evaluation: test the pHash baseline against a wider range of
-      transformations (crop, rotation, watermark/logo overlay, color-filter apps) than this phase's
-      test fixtures cover -- current tests only exercise resize and JPEG recompression
-- [ ] Signal 1 upgrade: add a pretrained AI-manipulation detector as one additional input (still
-      never authoritative alone)
+- [ ] Richer claim-consistency taxonomy: today's 7 categories and fixed keyword lists are a
+      documented starting point, not an exhaustive real-world taxonomy; multi-language support,
+      broader keyword coverage, and multi-image reasoning (today's signal looks at one evidence
+      image at a time) are all future work
+- [ ] Human reviewer labels: the `decisions`/label-store design from `ARCHITECTURE.md` is still not
+      implemented; every signal's thresholds remain engineering baselines until real reviewer
+      outcomes exist to calibrate against
 - [ ] False-positive analysis across all signals: systematically check known failure modes (see
       `RISK_REGISTER.md`) once a wider evidence corpus exists, rather than relying on the qualitative
       reasoning used to pick today's thresholds
-- [ ] Risk aggregation: confidence-weighted combination of all four signals → Evidence Integrity
-      Score + LOW/MEDIUM/HIGH tier → AUTO APPROVE / MANUAL REVIEW / HOLD action mapping
-      (`ARCHITECTURE.md` §1.2, §5.5) — still not implemented; three signals now exist but combining
-      them into one score stays out of scope until Signal 4 exists too
-- [ ] Financial model: ₹ exposure + expected loss/savings formulas (`ARCHITECTURE.md` §12)
 - [ ] Synthetic dataset + frozen held-out split (`IMPLEMENTATION_PLAN.md` Step 2) — still does not
       exist; needed before any signal's thresholds can be meaningfully tuned or evaluated
 - [ ] Evaluation harness: per-signal precision/recall/false-positive-rate on the held-out set,
       scenario test suite, all provenance-labeled per `ARCHITECTURE.md` §11
-- [ ] Decision capture wired to a real label store for future calibration
 - [ ] Postgres migration path exercised (still only runs against SQLite)
 - [ ] Alembic migrations (still uses `create_all` at startup, fine for a schema that hasn't shipped
-      yet, not fine once real data needs to survive a schema change -- now three schema changes
-      (`Evidence.perceptual_hash`, `AnalysisResult.signal_status` type, `Claim.product_sku` +
-      the two new catalog tables) have gone in this way)
+      yet, not fine once real data needs to survive a schema change -- three schema changes have
+      gone in this way so far: `Evidence.perceptual_hash`, `AnalysisResult.signal_status` type,
+      `Claim.product_sku` + the two catalog tables; Phase 2C added no schema changes)
 
 ## Explicitly out of scope until further notice
 
@@ -144,10 +185,13 @@ phase progresses; don't let it drift from what's actually merged.
   system-wide, since there's no merchant/tenant scoping yet -- see limitations below; a real
   cross-*merchant* consortium design with its own privacy review is still deferred), video evidence,
   active learning, merchant-configurable thresholds (`ARCHITECTURE.md` §3, §18C)
-- Authentication/multi-tenant merchant accounts (Phase 1/2A/2B has a single implicit demo tenant —
-  no merchant_id scoping exists yet; this must land before any real multi-merchant data is stored)
+- Authentication/multi-tenant merchant accounts (Phase 1/2A/2B/2C has a single implicit demo tenant
+  — no merchant_id scoping exists yet; this must land before any real multi-merchant data is stored)
 - Production-scale catalog infrastructure (real merchant catalog ingestion, image CDN, catalog
   admin UI) — explicitly out of scope per the Phase 2B task brief
+- Any production VLM/LLM infrastructure (real API integration, credentials, model hosting) for the
+  claim/evidence-consistency signal — explicitly out of scope per the Phase 2C task brief; only the
+  interface and a no-op default are shipped
 
 ## Known limitations (see PROJECT_STATE.md for full detail)
 
@@ -155,17 +199,26 @@ phase progresses; don't let it drift from what's actually merged.
   reuse signal compares evidence across ALL claims/tenants indiscriminately as a result
 - No rate limiting on uploads
 - SQLite, not Postgres; `create_all`, not Alembic migrations
-- Only three signals exist (quality, reuse, SKU consistency) — the "risk result" is not a fraud
-  assessment; there is no aggregate score, tier, or recommended action yet
+- All four named signals exist, but there is still no aggregate score, tier, or recommended
+  action — each signal is independently explainable and none of them, individually or combined, is
+  a fraud assessment
 - Reuse signal is pHash-only: robust to resize/recompression, NOT robust to crop, rotation, heavy
   filters, or watermark overlays (see RISK_REGISTER.md, REUSE-1/REUSE-2)
 - SKU-consistency signal is a classical color/shape descriptor, not a learned embedding: robust (on
   its own 5-fixture test set) to minor crop/brightness/recompression, NOT robust to full-frame
   rotation, cluttered/non-uniform backgrounds, or discriminating two visually-similar-but-different
   products (see RISK_REGISTER.md, SKU-1 through SKU-8)
+- Claim/evidence-consistency signal's deterministic layer cannot verify semantic content (visible
+  damage, missing parts, empty packaging) from pixels at all -- it honestly returns `CLAIM_REVIEW`
+  rather than guessing, for every category except WRONG_PRODUCT/INCORRECT_ITEM (which defer to SKU
+  consistency). No semantic model is wired up in this phase (see RISK_REGISTER.md, CEC-1 through
+  CEC-8)
 - The demo catalog is 5 generated, non-photographic, non-branded placeholder images — nothing about
   its similarity behavior should be assumed to generalize to real product photography
 - Reuse and SKU-consistency thresholds are engineering baselines (see `app/config.py`), not
   validated against any real fraud-outcome data or real product photography — no such dataset exists
   for this project
+- The claim taxonomy's keyword matching (MISSING_PART, EMPTY_PACKAGE) is a fixed English keyword
+  list, not general free-text understanding — claims phrased differently fall back to the coarse
+  category mapping
 - No pagination on `GET /api/claims` (fine at demo volume, not at real volume)

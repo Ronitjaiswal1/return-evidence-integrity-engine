@@ -77,6 +77,21 @@ _NO_SKU_LOOKUP = CatalogLookup(claimed_sku=None, product_found=False)
 
 
 @dataclass(frozen=True)
+class UpstreamSignalSummary:
+    """The minimal structured output of a signal that already ran earlier in
+    this analysis pass, threaded to a later signal that needs to reference
+    it (see app.signals.claim_evidence_consistency, which reuses the
+    baseline-quality and SKU-consistency results rather than recomputing
+    either). Deliberately just the three fields any signal already exposes
+    -- never a full SignalResult, to keep this a narrow, stable contract
+    rather than coupling one signal's internals to another's."""
+
+    signal_name: str
+    signal_status: str
+    signal_value: float | None
+
+
+@dataclass(frozen=True)
 class EvidenceContext:
     """Everything a signal module needs about one piece of evidence to run."""
 
@@ -100,6 +115,13 @@ class EvidenceContext:
     # claimed" so baseline/reuse signals, which ignore this field entirely,
     # are unaffected.
     catalog_lookup: CatalogLookup = _NO_SKU_LOOKUP
+    # The baseline evidence-quality and SKU-consistency signals' own results,
+    # computed once by the service layer before claim/evidence consistency
+    # runs (see app.services.analysis_service.run_analysis) and handed over
+    # so that signal can reference them without recomputing or duplicating
+    # either algorithm. None for signals that don't need them.
+    baseline_quality_result: UpstreamSignalSummary | None = None
+    sku_consistency_result: UpstreamSignalSummary | None = None
 
 
 class BaseSignal(ABC):

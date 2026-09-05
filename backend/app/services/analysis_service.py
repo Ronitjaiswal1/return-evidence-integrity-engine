@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 
 from sqlalchemy import select
@@ -15,8 +16,15 @@ from app.models.analysis import AnalysisResult
 from app.models.catalog import Product, ProductReferenceImage
 from app.models.claim import Claim, ClaimStatus
 from app.models.evidence import Evidence
-from app.signals.base import BaseSignal, CatalogLookup, EvidenceContext, PriorEvidenceRecord
+from app.signals.base import (
+    BaseSignal,
+    CatalogLookup,
+    EvidenceContext,
+    PriorEvidenceRecord,
+    UpstreamSignalSummary,
+)
 from app.signals.baseline_quality import BaselineEvidenceQualitySignal
+from app.signals.claim_evidence_consistency import ClaimEvidenceConsistencySignal
 from app.signals.evidence_reuse import EvidenceReuseSignal
 from app.signals.sku_consistency import SKUConsistencySignal
 from app.storage.file_storage import read_bytes
@@ -24,15 +32,24 @@ from app.storage.file_storage import read_bytes
 logger = get_logger(__name__)
 
 # Ordered registry of implemented signals. This is the one place that knows
-# about all signals; adding Signal 4 (claim/evidence consistency) in a later
-# phase means appending a class here -- nothing else in this module, the API
-# layer, or the frontend needs to change shape to support it (see
+# about all signals -- nothing else in this module, the API layer, or the
+# frontend needs to change shape to add a future signal here (see
 # ARCHITECTURE.md Section 4).
 SIGNAL_REGISTRY: list[type[BaseSignal]] = [
     BaselineEvidenceQualitySignal,
     EvidenceReuseSignal,
     SKUConsistencySignal,
+    ClaimEvidenceConsistencySignal,
 ]
+
+# Signals whose result claim_evidence_consistency needs to reference (see
+# EvidenceContext.baseline_quality_result / sku_consistency_result) are
+# computed once, up front, in run_analysis -- never recomputed inside the
+# main registry loop below.
+_PRECOMPUTED_SIGNALS: tuple[type[BaseSignal], ...] = (
+    BaselineEvidenceQualitySignal,
+    SKUConsistencySignal,
+)
 
 
 def _fetch_prior_evidence(db: Session, current_evidence_id: str) -> list[PriorEvidenceRecord]:
@@ -137,7 +154,7 @@ def run_analysis(db: Session, claim: Claim, evidence: Evidence, settings: Settin
     prior_evidence = _fetch_prior_evidence(db, evidence.id)
     catalog_lookup = _lookup_catalog(db, claim.product_sku)
 
-    context = EvidenceContext(
+    base_context = EvidenceContext(
         validated_image=validated,
         preprocessed=preprocessed,
         claim_reason_category=str(claim.claim_reason_category.value),
@@ -149,10 +166,33 @@ def run_analysis(db: Session, claim: Claim, evidence: Evidence, settings: Settin
         catalog_lookup=catalog_lookup,
     )
 
+    # Baseline quality and SKU consistency are computed once here (using the
+    # context before either result exists, since neither depends on the
+    # other), then threaded into the context every other signal sees --
+    # specifically so claim_evidence_consistency can reference both without
+    # duplicating either algorithm (see ARCHITECTURE.md's "do not duplicate
+    # the SKU algorithm" principle, extended to baseline quality too).
+    precomputed_results = {
+        signal_cls: signal_cls(settings).analyze(base_context) for signal_cls in _PRECOMPUTED_SIGNALS
+    }
+
+    def _summary(signal_cls: type[BaseSignal]) -> UpstreamSignalSummary:
+        result = precomputed_results[signal_cls]
+        return UpstreamSignalSummary(
+            signal_name=result.signal_name,
+            signal_status=result.signal_status,
+            signal_value=result.signal_value,
+        )
+
+    context = dataclasses.replace(
+        base_context,
+        baseline_quality_result=_summary(BaselineEvidenceQualitySignal),
+        sku_consistency_result=_summary(SKUConsistencySignal),
+    )
+
     records: list[AnalysisResult] = []
     for signal_cls in SIGNAL_REGISTRY:
-        signal = signal_cls(settings)
-        result = signal.analyze(context)
+        result = precomputed_results.get(signal_cls) or signal_cls(settings).analyze(context)
 
         record = AnalysisResult(
             claim_id=claim.id,

@@ -232,12 +232,15 @@ button:disabled {
 .status-possible_reuse,
 .status-high_similarity_reuse,
 .status-sku_review,
-.status-sku_mismatch {
+.status-sku_mismatch,
+.status-claim_review,
+.status-claim_evidence_mismatch {
   background: var(--color-warn-bg);
   border: 1px solid var(--color-warn-border);
 }
 
-.status-sku_match {
+.status-sku_match,
+.status-claim_consistent {
   background: #e4f6ea;
 }
 

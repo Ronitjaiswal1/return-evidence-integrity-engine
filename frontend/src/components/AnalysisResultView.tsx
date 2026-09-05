@@ -7,6 +7,7 @@ const SIGNAL_LABELS: Record<string, string> = {
   baseline_evidence_quality: "Evidence quality",
   evidence_reuse: "Evidence reuse",
   sku_consistency: "Product / SKU Consistency",
+  claim_evidence_consistency: "Claim / Evidence Consistency",
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -19,13 +20,26 @@ const STATUS_LABELS: Record<string, string> = {
   SKU_MATCH: "SKU MATCH",
   SKU_REVIEW: "SKU REVIEW",
   SKU_MISMATCH: "SKU MISMATCH",
+  CLAIM_CONSISTENT: "CLAIM CONSISTENT",
+  CLAIM_REVIEW: "CLAIM REVIEW",
+  CLAIM_EVIDENCE_MISMATCH: "CLAIM EVIDENCE MISMATCH",
 };
 
 const VALUE_LABELS: Record<string, string> = {
   baseline_evidence_quality: "Quality score",
   evidence_reuse: "Similarity score",
   sku_consistency: "Similarity",
+  claim_evidence_consistency: "Supporting similarity",
 };
+
+// "DAMAGED_PRODUCT" -> "Damaged Product"
+function friendlyClaimCategory(category: string): string {
+  return category
+    .toLowerCase()
+    .split("_")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
 
 function friendlyLabel(signalName: string): string {
   return SIGNAL_LABELS[signalName] ?? signalName;
@@ -62,6 +76,7 @@ export default function AnalysisResultView({ report }: Props) {
 function SignalCard({ signal }: { signal: AnalysisResult }) {
   const hasValue = signal.signal_value !== null;
   const claimedSku = signal.raw_signals["claimed_sku"];
+  const claimCategory = signal.raw_signals["claim_category"];
 
   return (
     <li className="signal-card" data-testid={`signal-card-${signal.signal_name}`}>
@@ -75,6 +90,12 @@ function SignalCard({ signal }: { signal: AnalysisResult }) {
         <p className="signal-card-sku" data-testid="signal-claimed-sku">
           <strong>SKU: </strong>
           {claimedSku}
+        </p>
+      )}
+      {signal.signal_name === "claim_evidence_consistency" && typeof claimCategory === "string" && (
+        <p className="signal-card-sku" data-testid="signal-claim-category">
+          <strong>Claim: </strong>
+          {friendlyClaimCategory(claimCategory)}
         </p>
       )}
       {hasValue && (

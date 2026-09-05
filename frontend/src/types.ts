@@ -23,6 +23,10 @@ export type SignalStatus =
   | "SKU_MATCH"
   | "SKU_REVIEW"
   | "SKU_MISMATCH"
+  // claim_evidence_consistency
+  | "CLAIM_CONSISTENT"
+  | "CLAIM_REVIEW"
+  | "CLAIM_EVIDENCE_MISMATCH"
   // shared by any signal
   | "ERROR";
 

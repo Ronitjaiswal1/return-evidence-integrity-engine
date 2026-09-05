@@ -160,6 +160,72 @@ demo/development product catalog. Current state:
   harness, authentication/multi-tenancy, embeddings, pgvector, and VLM-assisted ambiguity resolution
   for the SKU signal. See `TODO.md`.
 
+## Phase 2C update — Claim/Evidence Consistency Signal
+
+Fourth and final named signal implemented: `claim_evidence_consistency`, evaluating whether
+submitted evidence is reasonably consistent with the customer's stated return reason. Current state:
+
+- **Claim taxonomy** (`app/claims/taxonomy.py`): 7 categories --
+  `DAMAGED_PRODUCT, WRONG_PRODUCT, MISSING_PART, DEFECTIVE_PRODUCT, INCORRECT_ITEM, EMPTY_PACKAGE,
+  OTHER`. Mapped from the existing `ClaimReasonCategory` (`DAMAGED`→`DAMAGED_PRODUCT`,
+  `WRONG_ITEM`→`WRONG_PRODUCT`, `NOT_AS_DESCRIBED`→`INCORRECT_ITEM`, `DEFECTIVE`→
+  `DEFECTIVE_PRODUCT`, `OTHER`→`OTHER`), with `MISSING_PART` and `EMPTY_PACKAGE` reached only
+  through a fixed keyword list checked against the claim's free-text `claim_reason_text` (e.g.
+  "empty box", "missing charger"), since neither has a direct equivalent in the existing 5-value
+  dropdown. `ClaimReasonCategory` itself was deliberately **not** extended for this phase --
+  the module docstring explains why: doing so would touch the Claim schema, the claim-creation API,
+  and the frontend's reason dropdown, well beyond this signal's scope, for a distinction free-text
+  keyword matching already covers. This is a documented, honest limitation (a claim phrased without
+  one of the listed keywords falls back to the coarse mapping), not a silent gap.
+- **Evidence expectations per category**, each explicit about whether it's actually checkable:
+  only `WRONG_PRODUCT`/`INCORRECT_ITEM` get a real quantitative answer, and it comes entirely from
+  the already-computed SKU-consistency result -- **the SKU-similarity algorithm is never
+  recomputed or duplicated** inside this signal. Every other category
+  (`DAMAGED_PRODUCT`, `DEFECTIVE_PRODUCT`, `MISSING_PART`, `EMPTY_PACKAGE`) is honest that a
+  classical baseline cannot verify semantic content (visible damage, a missing part, empty
+  packaging) from pixels alone: it checks only whether the evidence is legible (reusing, never
+  recomputing, the baseline evidence-quality signal's own result) and returns `CLAIM_REVIEW` if so,
+  `INSUFFICIENT_EVIDENCE` if not. `OTHER` always returns `INSUFFICIENT_EVIDENCE` -- the taxonomy
+  defines no expectation for it at all.
+- **Two-layer design, exactly as scoped in the task brief.** Layer 1 (the taxonomy + rule baseline
+  described above) always runs and needs no model -- this is the only layer with real, shipped
+  behavior. Layer 2 (`ClaimEvidenceSemanticAnalyzer`, an abstract interface accepting structured
+  observations -- `visible_damage`, `visible_product_type`, `package_state`,
+  `missing_component_evidence`) is optional ambiguity-resolution assistance; its interpretation
+  logic is real and tested (via a fake stub analyzer in the test suite), but the shipped default,
+  `NullSemanticAnalyzer`, always reports itself unavailable. **No VLM/LLM client, API key, or paid
+  external dependency was added this phase** -- there was no existing model-client infrastructure
+  in this project to build on cleanly, and the task brief explicitly said not to introduce one by
+  default. Disabling/removing Layer 2 entirely would not change this signal's behavior today.
+- **Cross-signal data flow, extended from Phase 2A/2B's pattern.** `EvidenceContext` gained
+  `baseline_quality_result` and `sku_consistency_result` (both `UpstreamSignalSummary`, a minimal
+  `{signal_name, signal_status, signal_value}` struct). `run_analysis` now computes the baseline
+  and SKU signals once, up front, before the main registry loop, and threads their results into the
+  context every other signal sees -- so Signal 4 can reference both without recomputing either,
+  extending the same "service resolves cross-signal data, signals stay pure functions" principle
+  `PriorEvidenceRecord` and `CatalogLookup` already established.
+- **Never states fraud outright.** Every status/explanation combination is tested against
+  forbidden phrases ("fraud detected", "customer is fraudulent", etc.); a mismatch is always framed
+  as "does not by itself establish... anything improper occurred," and a Layer-2 observation is
+  always framed as "one input... not a standalone determination."
+- **No schema changes this phase** -- Signal 4 uses the existing `AnalysisResult` table and the
+  `EvidenceContext`/`CatalogLookup` machinery already in place; only new Python modules and one
+  dataclass addition (`UpstreamSignalSummary`) were needed.
+- **Tests:** 131 backend tests pass (105 from Phase 1/2A/2B, unchanged in behavior, + 26 new
+  covering taxonomy mapping, all four signal statuses including the SKU-deferral path, the optional
+  Layer-2 interface via a stub analyzer, and end-to-end service/API scenarios). 7 frontend tests
+  pass.
+- **Verified manually end-to-end**, live: a `WRONG_ITEM` claim with matching-SKU evidence
+  (`CLAIM_CONSISTENT`), a `DAMAGED` claim with legible-but-ambiguous evidence (`CLAIM_REVIEW`,
+  signal_value `null` -- no fabricated number), a `WRONG_ITEM` claim with unrelated evidence
+  (`CLAIM_EVIDENCE_MISMATCH`, via a real `SKU_MISMATCH` underneath), and an `OTHER` claim
+  (`INSUFFICIENT_EVIDENCE`) — all via curl against a live server — plus a full browser UI run
+  screenshotted showing all four signal cards together, in the order the task brief specified.
+- **What's still NOT built:** Signal 1 (AI-manipulation detection -- `baseline_evidence_quality`
+  is explicitly not a substitute), risk aggregation, LOW/MEDIUM/HIGH tiering, the ₹ financial model,
+  the synthetic dataset + held-out split, the evaluation harness, authentication/multi-tenancy,
+  embeddings, pgvector, and any real Layer-2 semantic-analyzer implementation. See `TODO.md`.
+
 The original audit content follows unchanged, as the historical record of the pre-Phase-1 state.
 
 ---
