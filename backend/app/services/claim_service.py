@@ -16,6 +16,7 @@ def create_claim(db: Session, payload: ClaimCreate) -> Claim:
         order_reference=payload.order_reference,
         claim_reason_category=payload.claim_reason_category,
         claim_reason_text=payload.claim_reason_text,
+        product_sku=payload.product_sku,
     )
     db.add(claim)
     db.commit()

@@ -57,6 +57,26 @@ class PriorEvidenceRecord:
 
 
 @dataclass(frozen=True)
+class CatalogLookup:
+    """Result of resolving a claim's `product_sku` against the demo product
+    catalog, assembled by the service layer (which owns the database) and
+    handed to the SKU-consistency signal as plain data -- the same pattern
+    PriorEvidenceRecord uses for the reuse signal, so signals never talk to
+    SQLAlchemy directly. Deliberately carries no filesystem path and no
+    customer/claim data beyond the SKU itself."""
+
+    claimed_sku: str | None
+    product_found: bool
+    product_name: str | None = None
+    category: str | None = None
+    reference_image_id: str | None = None
+    reference_feature_vector: tuple[float, ...] | None = None
+
+
+_NO_SKU_LOOKUP = CatalogLookup(claimed_sku=None, product_found=False)
+
+
+@dataclass(frozen=True)
 class EvidenceContext:
     """Everything a signal module needs about one piece of evidence to run."""
 
@@ -75,6 +95,11 @@ class EvidenceContext:
     # the service layer's responsibility -- see
     # app.services.analysis_service._fetch_prior_evidence).
     prior_evidence: tuple[PriorEvidenceRecord, ...] = ()
+    # The claim's product_sku resolved against the demo catalog (see
+    # app.services.analysis_service._lookup_catalog). Defaults to "no SKU
+    # claimed" so baseline/reuse signals, which ignore this field entirely,
+    # are unaffected.
+    catalog_lookup: CatalogLookup = _NO_SKU_LOOKUP
 
 
 class BaseSignal(ABC):

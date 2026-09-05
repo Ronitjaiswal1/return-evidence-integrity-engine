@@ -9,6 +9,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.catalog.seed import seed_demo_catalog
 from app.config import Settings, get_settings
 from app.db import Base, get_db
 
@@ -25,14 +26,25 @@ def settings(tmp_path):
 
 
 @pytest.fixture()
-def db_session_factory():
+def db_session_factory(tmp_path):
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
     Base.metadata.create_all(bind=engine)
-    return sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+    # Seed the demo catalog once per test DB, so SKU-consistency tests (and
+    # anything exercising run_analysis end to end) have real catalog
+    # products and reference-image feature vectors to compare against.
+    seed_session = factory()
+    seed_demo_catalog(
+        seed_session, Settings(catalog_storage_dir=str(tmp_path / "catalog_seed"))
+    )
+    seed_session.close()
+
+    return factory
 
 
 @pytest.fixture()

@@ -1,6 +1,17 @@
 from __future__ import annotations
 
+from io import BytesIO
+
+from app.catalog.fixtures import CATALOG_FIXTURES
 from tests.conftest import make_image_bytes
+
+_FIXTURES_BY_SKU = {f.sku: f for f in CATALOG_FIXTURES}
+
+
+def _catalog_image_bytes(sku: str) -> bytes:
+    buf = BytesIO()
+    _FIXTURES_BY_SKU[sku].image_generator().save(buf, format="JPEG", quality=92)
+    return buf.getvalue()
 
 
 def _create_claim_with_evidence(client, **image_kwargs) -> tuple[str, str]:
@@ -29,7 +40,7 @@ def test_run_analysis_returns_report_with_both_signals(client):
     assert report["claim_id"] == claim_id
     assert report["evidence_id"] == evidence_id
     signal_names = {s["signal_name"] for s in report["signals"]}
-    assert signal_names == {"baseline_evidence_quality", "evidence_reuse"}
+    assert signal_names == {"baseline_evidence_quality", "evidence_reuse", "sku_consistency"}
 
     baseline = _signal(report, "baseline_evidence_quality")
     for field in (
@@ -138,3 +149,72 @@ def test_unrelated_evidence_does_not_trigger_reuse(client):
     reuse = _signal(report_b, "evidence_reuse")
     assert reuse["signal_status"] == "NO_PRIOR_MATCH"
     assert reuse["signal_value"] is not None  # a real comparison was made
+
+
+def test_sku_consistency_full_path_correct_sku_image(client):
+    """create claim with SKU -> upload evidence -> analyze -> verify SKU signal."""
+    claim_id = client.post(
+        "/api/claims",
+        json={"order_reference": "ORD-SKU-1", "product_sku": "DEMO-SHOE-001"},
+    ).json()["id"]
+
+    evidence = client.post(
+        f"/api/claims/{claim_id}/evidence",
+        files={"file": ("shoe.jpg", _catalog_image_bytes("DEMO-SHOE-001"), "image/jpeg")},
+    ).json()
+
+    report = client.post(f"/api/claims/{claim_id}/evidence/{evidence['id']}/analysis").json()
+
+    sku = _signal(report, "sku_consistency")
+    assert sku["signal_status"] == "SKU_MATCH"
+    assert sku["raw_signals"]["claimed_sku"] == "DEMO-SHOE-001"
+    assert sku["raw_signals"]["matched_sku"] == "DEMO-SHOE-001"
+    assert sku["model_version"] == "sku-consistency-v1"
+    assert "not independently validated as a fraud classifier" in sku["explanation"].lower()
+    # No catalog filesystem paths leaked.
+    assert "stored_path" not in sku["raw_signals"]
+    assert "/data/catalog" not in str(sku["raw_signals"])
+
+
+def test_sku_consistency_full_path_different_sku_image(client):
+    claim_id = client.post(
+        "/api/claims",
+        json={"order_reference": "ORD-SKU-2", "product_sku": "DEMO-SHOE-001"},
+    ).json()["id"]
+
+    evidence = client.post(
+        f"/api/claims/{claim_id}/evidence",
+        files={"file": ("wrong.jpg", _catalog_image_bytes("DEMO-COFFEEMAKER-001"), "image/jpeg")},
+    ).json()
+
+    report = client.post(f"/api/claims/{claim_id}/evidence/{evidence['id']}/analysis").json()
+
+    sku = _signal(report, "sku_consistency")
+    assert sku["signal_status"] == "SKU_MISMATCH"
+    assert "manual verification is recommended" in sku["explanation"].lower()
+
+
+def test_sku_consistency_full_path_missing_sku(client):
+    claim_id = client.post("/api/claims", json={"order_reference": "ORD-SKU-3"}).json()["id"]
+
+    evidence = client.post(
+        f"/api/claims/{claim_id}/evidence",
+        files={"file": ("shoe.jpg", _catalog_image_bytes("DEMO-SHOE-001"), "image/jpeg")},
+    ).json()
+
+    report = client.post(f"/api/claims/{claim_id}/evidence/{evidence['id']}/analysis").json()
+
+    sku = _signal(report, "sku_consistency")
+    assert sku["signal_status"] == "INSUFFICIENT_EVIDENCE"
+    assert sku["signal_value"] is None
+
+
+def test_claim_create_and_read_round_trips_product_sku(client):
+    created = client.post(
+        "/api/claims",
+        json={"order_reference": "ORD-SKU-4", "product_sku": "DEMO-PHONE-001"},
+    ).json()
+    assert created["product_sku"] == "DEMO-PHONE-001"
+
+    fetched = client.get(f"/api/claims/{created['id']}").json()
+    assert fetched["product_sku"] == "DEMO-PHONE-001"

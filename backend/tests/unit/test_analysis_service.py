@@ -1,12 +1,23 @@
 from __future__ import annotations
 
+from io import BytesIO
+
 import pytest
 
+from app.catalog.fixtures import CATALOG_FIXTURES
 from app.config import Settings
 from app.models.claim import ClaimReasonCategory
 from app.schemas.claim import ClaimCreate
 from app.services import analysis_service, claim_service, evidence_service
 from tests.conftest import make_structured_image_bytes
+
+_FIXTURES_BY_SKU = {f.sku: f for f in CATALOG_FIXTURES}
+
+
+def _catalog_image_bytes(sku: str) -> bytes:
+    buf = BytesIO()
+    _FIXTURES_BY_SKU[sku].image_generator().save(buf, format="JPEG", quality=92)
+    return buf.getvalue()
 
 
 @pytest.fixture()
@@ -36,6 +47,25 @@ def _reuse_result(records):
     matches = [r for r in records if r.signal_name == "evidence_reuse"]
     assert matches, "evidence_reuse signal did not run"
     return matches[0]
+
+
+def _sku_result(records):
+    matches = [r for r in records if r.signal_name == "sku_consistency"]
+    assert matches, "sku_consistency signal did not run"
+    return matches[0]
+
+
+def _upload_with_sku(db, settings, order_reference: str, product_sku: str | None, image_bytes: bytes):
+    claim = claim_service.create_claim(
+        db,
+        ClaimCreate(
+            order_reference=order_reference,
+            claim_reason_category=ClaimReasonCategory.NOT_AS_DESCRIBED,
+            product_sku=product_sku,
+        ),
+    )
+    evidence = evidence_service.upload_evidence(db, claim, image_bytes, "image/jpeg", "photo.jpg", settings)
+    return claim, evidence
 
 
 def test_upload_computes_and_stores_perceptual_hash(db, settings):
@@ -93,7 +123,7 @@ def test_get_latest_analysis_report_returns_both_signals(db, settings):
 
     report = analysis_service.get_latest_analysis_report(db, claim.id, evidence.id)
     names = {r.signal_name for r in report}
-    assert names == {"baseline_evidence_quality", "evidence_reuse"}
+    assert names == {"baseline_evidence_quality", "evidence_reuse", "sku_consistency"}
 
 
 def test_rerunning_analysis_reports_only_latest_rows(db, settings):
@@ -105,3 +135,80 @@ def test_rerunning_analysis_reports_only_latest_rows(db, settings):
     report_ids = {r.id for r in report}
     second_run_ids = {r.id for r in second_run}
     assert report_ids == second_run_ids
+
+
+# --- SKU consistency, end to end through run_analysis ------------------
+
+
+def test_correct_product_image_yields_sku_match(db, settings):
+    claim, evidence = _upload_with_sku(
+        db, settings, "ORD-SKU-MATCH", "DEMO-SHOE-001", _catalog_image_bytes("DEMO-SHOE-001")
+    )
+    records = analysis_service.run_analysis(db, claim, evidence, settings)
+
+    sku = _sku_result(records)
+    assert sku.signal_status == "SKU_MATCH"
+    assert sku.raw_signals["claimed_sku"] == "DEMO-SHOE-001"
+
+
+def test_similar_product_image_yields_sku_review(db, settings):
+    # Claimed SKU is the backpack; evidence photo is actually headphones --
+    # the two most visually-confusable demo products (see
+    # test_product_features.py), empirically landing in the review band.
+    claim, evidence = _upload_with_sku(
+        db, settings, "ORD-SKU-REVIEW", "DEMO-BACKPACK-001", _catalog_image_bytes("DEMO-HEADPHONES-001")
+    )
+    records = analysis_service.run_analysis(db, claim, evidence, settings)
+
+    sku = _sku_result(records)
+    assert sku.signal_status == "SKU_REVIEW"
+
+
+def test_clearly_different_product_image_yields_sku_mismatch(db, settings):
+    claim, evidence = _upload_with_sku(
+        db, settings, "ORD-SKU-MISMATCH", "DEMO-SHOE-001", _catalog_image_bytes("DEMO-COFFEEMAKER-001")
+    )
+    records = analysis_service.run_analysis(db, claim, evidence, settings)
+
+    sku = _sku_result(records)
+    assert sku.signal_status == "SKU_MISMATCH"
+
+
+def test_unknown_sku_yields_insufficient_evidence(db, settings):
+    claim, evidence = _upload_with_sku(
+        db, settings, "ORD-SKU-UNKNOWN", "NOT-A-CATALOG-SKU", _catalog_image_bytes("DEMO-SHOE-001")
+    )
+    records = analysis_service.run_analysis(db, claim, evidence, settings)
+
+    sku = _sku_result(records)
+    assert sku.signal_status == "INSUFFICIENT_EVIDENCE"
+
+
+def test_no_sku_on_claim_yields_insufficient_evidence(db, settings):
+    claim, evidence = _upload_with_sku(
+        db, settings, "ORD-SKU-NONE", None, _catalog_image_bytes("DEMO-SHOE-001")
+    )
+    records = analysis_service.run_analysis(db, claim, evidence, settings)
+
+    sku = _sku_result(records)
+    assert sku.signal_status == "INSUFFICIENT_EVIDENCE"
+
+
+def test_catalog_lookup_resolves_product_and_reference(db, settings):
+    lookup = analysis_service._lookup_catalog(db, "DEMO-SHOE-001")
+    assert lookup.product_found is True
+    assert lookup.product_name == "Running Shoe"
+    assert lookup.reference_feature_vector is not None
+    assert len(lookup.reference_feature_vector) == 48
+
+
+def test_catalog_lookup_handles_unknown_sku(db, settings):
+    lookup = analysis_service._lookup_catalog(db, "NOT-A-CATALOG-SKU")
+    assert lookup.product_found is False
+    assert lookup.reference_feature_vector is None
+
+
+def test_catalog_lookup_handles_no_sku(db, settings):
+    lookup = analysis_service._lookup_catalog(db, None)
+    assert lookup.claimed_sku is None
+    assert lookup.product_found is False

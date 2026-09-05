@@ -65,6 +65,29 @@ class Settings(BaseSettings):
     reuse_possible_reuse_max_distance: int = 12
     reuse_model_version: str = "reuse-phash-v1"
 
+    # Product/SKU consistency signal settings -- Phase 2B. The catalog is a
+    # small, fixed DEMO/DEVELOPMENT catalog (see app/catalog/fixtures.py),
+    # never real merchant data.
+    catalog_storage_dir: str = str(BACKEND_ROOT / "data" / "catalog")
+
+    # The two similarity thresholds below are a DOCUMENTED ENGINEERING
+    # BASELINE, empirically derived only from this project's own five demo
+    # catalog fixtures (see app/imaging/product_features.py's module
+    # docstring for the feature method) -- NOT validated against any real
+    # product photography or any labeled fraud dataset, neither of which
+    # exists for this project. Empirically, on the demo fixtures: the same
+    # product under minor crop/brightness/recompression stays >=0.94
+    # similar even under an adverse reframing test; the two
+    # most-visually-confusable *different* demo products (a black backpack
+    # and black headphones -- both dark, blob-shaped, similar layout) peak
+    # at 0.889. The thresholds below sit just outside that observed range,
+    # deliberately erring toward SKU_REVIEW over a confident verdict for
+    # anything in the ambiguous middle. These numbers WILL need revisiting
+    # once real evaluation data exists -- do not cite them as validated.
+    sku_match_min_similarity: float = 0.90
+    sku_review_min_similarity: float = 0.75
+    sku_consistency_model_version: str = "sku-consistency-v1"
+
     cors_origins: tuple[str, ...] = ("http://localhost:5173", "http://127.0.0.1:5173")
 
 

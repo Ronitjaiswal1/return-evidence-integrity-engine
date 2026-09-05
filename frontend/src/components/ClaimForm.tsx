@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { ApiError, api } from "../api/client";
-import type { Claim, ClaimReasonCategory } from "../types";
+import type { Claim, ClaimReasonCategory, Product } from "../types";
 import ErrorBanner from "./ErrorBanner";
 
 const REASON_OPTIONS: ClaimReasonCategory[] = [
@@ -11,14 +11,18 @@ const REASON_OPTIONS: ClaimReasonCategory[] = [
   "OTHER",
 ];
 
+const NO_SKU = "";
+
 interface Props {
+  products: Product[];
   onCreated: (claim: Claim) => void;
 }
 
-export default function ClaimForm({ onCreated }: Props) {
+export default function ClaimForm({ products, onCreated }: Props) {
   const [orderReference, setOrderReference] = useState("");
   const [reasonCategory, setReasonCategory] = useState<ClaimReasonCategory>("DAMAGED");
   const [reasonText, setReasonText] = useState("");
+  const [productSku, setProductSku] = useState<string>(NO_SKU);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -37,9 +41,11 @@ export default function ClaimForm({ onCreated }: Props) {
         order_reference: orderReference.trim(),
         claim_reason_category: reasonCategory,
         claim_reason_text: reasonText.trim() ? reasonText.trim() : null,
+        product_sku: productSku === NO_SKU ? null : productSku,
       });
       setOrderReference("");
       setReasonText("");
+      setProductSku(NO_SKU);
       onCreated(claim);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to create claim.");
@@ -82,6 +88,17 @@ export default function ClaimForm({ onCreated }: Props) {
           onChange={(e) => setReasonText(e.target.value)}
           rows={2}
         />
+      </label>
+      <label htmlFor="product-sku">
+        Product / SKU (optional, demo catalog)
+        <select id="product-sku" value={productSku} onChange={(e) => setProductSku(e.target.value)}>
+          <option value={NO_SKU}>No SKU / not in catalog</option>
+          {products.map((product) => (
+            <option key={product.sku} value={product.sku}>
+              {product.sku} -- {product.name}
+            </option>
+          ))}
+        </select>
       </label>
       {error && <ErrorBanner message={error} />}
       <button type="submit" disabled={submitting}>

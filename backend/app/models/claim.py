@@ -41,6 +41,11 @@ class Claim(Base):
         Enum(ClaimReasonCategory), default=ClaimReasonCategory.OTHER
     )
     claim_reason_text: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    # Not a foreign key to products.sku deliberately: an unknown/typo'd SKU,
+    # or a claim created before a SKU was chosen, must be storable and must
+    # surface as a signal-level INSUFFICIENT_EVIDENCE result (see
+    # app.signals.sku_consistency), not a database integrity error.
+    product_sku: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[ClaimStatus] = mapped_column(Enum(ClaimStatus), default=ClaimStatus.CREATED)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 

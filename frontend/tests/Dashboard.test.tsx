@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Dashboard from "../src/components/Dashboard";
-import type { Claim } from "../src/types";
+import type { Claim, Product } from "../src/types";
 
 const sampleClaims: Claim[] = [
   {
@@ -10,8 +10,19 @@ const sampleClaims: Claim[] = [
     order_reference: "ORD-1",
     claim_reason_category: "DAMAGED",
     claim_reason_text: null,
+    product_sku: null,
     status: "CREATED",
     created_at: new Date().toISOString(),
+  },
+];
+
+const sampleProducts: Product[] = [
+  {
+    sku: "DEMO-SHOE-001",
+    name: "Running Shoe",
+    category: "Footwear",
+    description: "A generic running shoe. Demo/development catalog entry only.",
+    is_demo_catalog: true,
   },
 ];
 
@@ -32,9 +43,10 @@ describe("Dashboard", () => {
   });
 
   it("shows a loading state, then the list of claims", async () => {
-    (fetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
-      jsonResponse(sampleClaims),
-    );
+    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(sampleClaims)) // listClaims
+      .mockResolvedValueOnce(jsonResponse(sampleProducts)); // listCatalogProducts
 
     render(<Dashboard onSelectClaim={() => {}} />);
 
@@ -45,7 +57,8 @@ describe("Dashboard", () => {
   });
 
   it("shows an empty state when there are no claims", async () => {
-    (fetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce(jsonResponse([]));
+    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
+    fetchMock.mockResolvedValueOnce(jsonResponse([])).mockResolvedValueOnce(jsonResponse([]));
 
     render(<Dashboard onSelectClaim={() => {}} />);
 
@@ -53,9 +66,10 @@ describe("Dashboard", () => {
   });
 
   it("shows an error banner when loading claims fails", async () => {
-    (fetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
-      jsonResponse({ error: { code: "internal_error", message: "boom" } }, 500),
-    );
+    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ error: { code: "internal_error", message: "boom" } }, 500))
+      .mockResolvedValueOnce(jsonResponse([])); // catalog fetch still fires regardless
 
     render(<Dashboard onSelectClaim={() => {}} />);
 
@@ -63,10 +77,22 @@ describe("Dashboard", () => {
     expect(screen.getByText("boom")).toBeInTheDocument();
   });
 
+  it("populates the SKU picker from the demo catalog", async () => {
+    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
+    fetchMock.mockResolvedValueOnce(jsonResponse([])).mockResolvedValueOnce(jsonResponse(sampleProducts));
+
+    render(<Dashboard onSelectClaim={() => {}} />);
+
+    await waitFor(() =>
+      expect(screen.getByText(/DEMO-SHOE-001 -- Running Shoe/)).toBeInTheDocument(),
+    );
+  });
+
   it("creates a claim and selects it", async () => {
     const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
     fetchMock
       .mockResolvedValueOnce(jsonResponse([])) // initial list
+      .mockResolvedValueOnce(jsonResponse([])) // catalog products
       .mockResolvedValueOnce(jsonResponse(sampleClaims[0], 201)) // create
       .mockResolvedValueOnce(jsonResponse(sampleClaims)); // reload after create
 

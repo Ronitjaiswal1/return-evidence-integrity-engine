@@ -12,23 +12,26 @@ from app.imaging.preprocessing import preprocess_image
 from app.imaging.validation import validate_upload
 from app.logging_config import get_logger
 from app.models.analysis import AnalysisResult
+from app.models.catalog import Product, ProductReferenceImage
 from app.models.claim import Claim, ClaimStatus
 from app.models.evidence import Evidence
-from app.signals.base import BaseSignal, EvidenceContext, PriorEvidenceRecord
+from app.signals.base import BaseSignal, CatalogLookup, EvidenceContext, PriorEvidenceRecord
 from app.signals.baseline_quality import BaselineEvidenceQualitySignal
 from app.signals.evidence_reuse import EvidenceReuseSignal
+from app.signals.sku_consistency import SKUConsistencySignal
 from app.storage.file_storage import read_bytes
 
 logger = get_logger(__name__)
 
 # Ordered registry of implemented signals. This is the one place that knows
-# about all signals; adding Signal 3 (SKU consistency) or Signal 4
-# (claim/evidence consistency) in a later phase means appending a class here
-# -- nothing else in this module, the API layer, or the frontend needs to
-# change shape to support it (see ARCHITECTURE.md Section 4).
+# about all signals; adding Signal 4 (claim/evidence consistency) in a later
+# phase means appending a class here -- nothing else in this module, the API
+# layer, or the frontend needs to change shape to support it (see
+# ARCHITECTURE.md Section 4).
 SIGNAL_REGISTRY: list[type[BaseSignal]] = [
     BaselineEvidenceQualitySignal,
     EvidenceReuseSignal,
+    SKUConsistencySignal,
 ]
 
 
@@ -63,6 +66,46 @@ def _fetch_prior_evidence(db: Session, current_evidence_id: str) -> list[PriorEv
     ]
 
 
+def _lookup_catalog(db: Session, claimed_sku: str | None) -> CatalogLookup:
+    """Resolve a claim's product_sku against the demo catalog.
+
+    MVP reference-image selection policy: the earliest-created reference
+    image for the SKU. The schema (ProductReferenceImage is its own table,
+    one-to-many from Product) already supports multiple reference images
+    per SKU; only the *selection policy* is single-image for now -- a
+    documented, narrow choice, not a schema limitation.
+    """
+    if not claimed_sku:
+        return CatalogLookup(claimed_sku=None, product_found=False)
+
+    product = db.get(Product, claimed_sku)
+    if product is None:
+        return CatalogLookup(claimed_sku=claimed_sku, product_found=False)
+
+    stmt = (
+        select(ProductReferenceImage)
+        .where(ProductReferenceImage.sku == claimed_sku)
+        .order_by(ProductReferenceImage.created_at.asc())
+    )
+    reference = db.scalars(stmt).first()
+    if reference is None:
+        return CatalogLookup(
+            claimed_sku=claimed_sku,
+            product_found=True,
+            product_name=product.name,
+            category=product.category,
+        )
+
+    return CatalogLookup(
+        claimed_sku=claimed_sku,
+        product_found=True,
+        product_name=product.name,
+        category=product.category,
+        reference_image_id=reference.id,
+        reference_feature_vector=tuple(reference.feature_vector),
+    )
+
+
 def run_analysis(db: Session, claim: Claim, evidence: Evidence, settings: Settings) -> list[AnalysisResult]:
     """Run every registered signal against stored evidence and persist one
     AnalysisResult row per signal.
@@ -92,6 +135,7 @@ def run_analysis(db: Session, claim: Claim, evidence: Evidence, settings: Settin
         validated.pil_image, hash_size=settings.reuse_hash_size
     )
     prior_evidence = _fetch_prior_evidence(db, evidence.id)
+    catalog_lookup = _lookup_catalog(db, claim.product_sku)
 
     context = EvidenceContext(
         validated_image=validated,
@@ -102,6 +146,7 @@ def run_analysis(db: Session, claim: Claim, evidence: Evidence, settings: Settin
         claim_id=claim.id,
         own_perceptual_hash=own_hash,
         prior_evidence=tuple(prior_evidence),
+        catalog_lookup=catalog_lookup,
     )
 
     records: list[AnalysisResult] = []

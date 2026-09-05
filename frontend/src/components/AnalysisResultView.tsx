@@ -6,6 +6,7 @@ import type { AnalysisReport, AnalysisResult } from "../types";
 const SIGNAL_LABELS: Record<string, string> = {
   baseline_evidence_quality: "Evidence quality",
   evidence_reuse: "Evidence reuse",
+  sku_consistency: "Product / SKU Consistency",
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -15,11 +16,15 @@ const STATUS_LABELS: Record<string, string> = {
   NO_PRIOR_MATCH: "NO PRIOR MATCH",
   POSSIBLE_REUSE: "POSSIBLE REUSE",
   HIGH_SIMILARITY_REUSE: "HIGH SIMILARITY REUSE",
+  SKU_MATCH: "SKU MATCH",
+  SKU_REVIEW: "SKU REVIEW",
+  SKU_MISMATCH: "SKU MISMATCH",
 };
 
 const VALUE_LABELS: Record<string, string> = {
   baseline_evidence_quality: "Quality score",
   evidence_reuse: "Similarity score",
+  sku_consistency: "Similarity",
 };
 
 function friendlyLabel(signalName: string): string {
@@ -56,6 +61,8 @@ export default function AnalysisResultView({ report }: Props) {
 
 function SignalCard({ signal }: { signal: AnalysisResult }) {
   const hasValue = signal.signal_value !== null;
+  const claimedSku = signal.raw_signals["claimed_sku"];
+
   return (
     <li className="signal-card" data-testid={`signal-card-${signal.signal_name}`}>
       <div className="signal-card-header">
@@ -64,6 +71,12 @@ function SignalCard({ signal }: { signal: AnalysisResult }) {
           {friendlyStatus(signal.signal_status)}
         </span>
       </div>
+      {signal.signal_name === "sku_consistency" && typeof claimedSku === "string" && (
+        <p className="signal-card-sku" data-testid="signal-claimed-sku">
+          <strong>SKU: </strong>
+          {claimedSku}
+        </p>
+      )}
       {hasValue && (
         <p className="signal-card-value" data-testid={`signal-value-${signal.signal_name}`}>
           {VALUE_LABELS[signal.signal_name] ?? "Value"}: {signal.signal_value!.toFixed(2)}

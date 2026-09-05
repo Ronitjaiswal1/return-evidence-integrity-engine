@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.analysis import router as analysis_router
+from app.api.catalog import router as catalog_router
 from app.api.claims import router as claims_router
 from app.api.evidence import router as evidence_router
 from app.config import get_settings
@@ -28,12 +29,14 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Return Evidence Integrity Engine",
-    version="0.1.0-phase1",
+    version="0.3.0-phase2b",
     description=(
-        "Phase 1 (Minimum MVP): a single real baseline evidence-quality signal. "
-        "This API does NOT yet implement AI-manipulation detection, evidence "
-        "reuse detection, SKU-consistency checking, or claim-consistency "
-        "checking -- see ARCHITECTURE.md for the full planned design."
+        "Phase 2B: three real, independently-explainable signals -- "
+        "baseline evidence quality, evidence reuse (pHash), and product/SKU "
+        "consistency (against a demo/development catalog). This API does "
+        "NOT yet implement AI-manipulation detection, claim/evidence "
+        "consistency, risk aggregation, an Evidence Integrity Score, or any "
+        "financial model -- see ARCHITECTURE.md for the full planned design."
     ),
     lifespan=lifespan,
 )
@@ -73,3 +76,4 @@ def health() -> dict:
 app.include_router(claims_router)
 app.include_router(evidence_router)
 app.include_router(analysis_router)
+app.include_router(catalog_router)

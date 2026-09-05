@@ -96,6 +96,70 @@ Second real signal implemented: `evidence_reuse`, a perceptual-hash (pHash) base
   financial model, the synthetic dataset + held-out split, the evaluation harness,
   authentication/multi-tenancy, embeddings, and pgvector. See `TODO.md`.
 
+## Phase 2B update — Product/SKU Consistency Signal
+
+Third real signal implemented: `sku_consistency`, comparing submitted evidence against a small
+demo/development product catalog. Current state:
+
+- **What it does:** for a claim with `product_sku` set, resolves that SKU against the catalog,
+  computes a 48-dimensional classical (non-learned) color/shape descriptor for both the claimed
+  product's reference image and the submitted evidence, and compares them by cosine similarity.
+  Returns `SKU_MATCH`, `SKU_REVIEW`, `SKU_MISMATCH`, or `INSUFFICIENT_EVIDENCE` (no SKU set, SKU not
+  in the catalog, or SKU has no reference image). Every result explicitly states it is a visual
+  consistency check, not a fraud determination — see `app/signals/sku_consistency.py`'s module
+  docstring.
+- **The demo catalog** (`app/catalog/fixtures.py`): five generic, non-branded products (smartphone,
+  black backpack, running shoe, wireless headphones, coffee machine), each a simple shape drawn
+  programmatically with Pillow at seed time — nothing downloaded, scraped, or copied from real
+  product photography. Every `Product` row is marked `is_demo_catalog=true`, a queryable fact, not
+  just a comment. Seeding is idempotent and runs automatically at app startup (`app/catalog/seed.py`,
+  called from `app.db.init_db`).
+- **Feature representation — two rejected designs before landing on the one shipped.** This is
+  documented in detail because it's a real methodological finding, not just an implementation
+  detail: a first version (grid-cell mean RGB + a whole-image hue histogram) produced cross-product
+  similarity of 0.93-0.99 between five *clearly different* demo products — useless, because it was
+  dominated by the shared, mostly-neutral background common to product photography. A second version
+  added background subtraction (a foreground mask via distance from a corner-sampled background
+  color) but was then dominated by raw hue magnitude swamping the shape signal, again producing
+  near-1.0 cross-product similarity. The shipped version (`catalog-features-v3`) independently
+  L2-normalizes three feature groups (per-cell foreground fraction, per-cell foreground hue, global
+  foreground hue histogram) before concatenating, so no group's raw scale can dominate. Empirically,
+  on the five demo fixtures, this brought cross-product similarity down to 0.30-0.89 while same-image
+  perturbation similarity (crop/brightness/recompression) stayed >=0.995. Full method and every
+  documented limitation are in `app/imaging/product_features.py`'s module docstring.
+- **Persistence:** two new tables, `products` and `product_reference_images` (the latter separate
+  specifically so a SKU can have multiple reference images later without a schema change — only the
+  *selection policy*, "use the earliest," is single-image for now), plus one new nullable column,
+  `Claim.product_sku` — deliberately **not** a foreign key, so an unknown or mistyped SKU is a
+  signal-level `INSUFFICIENT_EVIDENCE` result, not a database integrity error.
+- **`EvidenceContext` extended** with `CatalogLookup` (claimed SKU resolved by the service layer,
+  handed to the signal as plain data), following the exact pattern `PriorEvidenceRecord` established
+  for the reuse signal in Phase 2A — signals still never touch SQLAlchemy directly.
+- **Thresholds (`sku_match_min_similarity`=0.90, `sku_review_min_similarity`=0.75) are an engineering
+  baseline empirically derived only from this project's own 5 demo fixtures** — explicitly not
+  validated against real product photography or any fraud-labeled dataset, neither of which exists
+  for this project. Documented in `app/config.py` with the specific empirical numbers that motivated
+  them (same-product-perturbation floor ~0.94, cross-product ceiling 0.889).
+- **API addition:** `GET /api/catalog/products` lists the demo catalog (for the frontend's SKU
+  picker); never exposes `stored_path` or any filesystem detail. `ClaimCreate`/`ClaimRead` gained
+  `product_sku`.
+- **Frontend:** claim-creation form gets an optional SKU dropdown (fetched once by `Dashboard`,
+  passed down to `ClaimForm` as a prop rather than each component fetching independently); the
+  result view's generic per-signal card rendering (already built in Phase 2A) needed no structural
+  change — only new label/status dictionary entries — to display the third signal, plus one small
+  SKU-specific addition (a "SKU: ..." line) matching the task brief's example layout.
+- **Tests:** 91 backend tests pass (62 from Phase 1+2A, unchanged in behavior, + 29 new covering
+  feature-extraction determinism/tolerance/discrimination, all four signal statuses, service-level
+  and API-level end-to-end scenarios, and the catalog listing endpoint). 7 frontend tests pass.
+- **Verified manually end-to-end**, live: a correct-SKU evidence image (`SKU_MATCH`, 100% similarity
+  since it was the same generator output), a wrong-SKU image (`SKU_MISMATCH`, 42.8% similarity), and
+  a claim with no SKU set (`INSUFFICIENT_EVIDENCE`, `signal_value: null`) — all via curl against a
+  live server — plus a full browser UI run screenshotted showing all three signal cards together.
+- **What's still NOT built:** Signal 4 (claim/evidence consistency), risk aggregation, LOW/MEDIUM/
+  HIGH tiering, the ₹ financial model, the synthetic dataset + held-out split, the evaluation
+  harness, authentication/multi-tenancy, embeddings, pgvector, and VLM-assisted ambiguity resolution
+  for the SKU signal. See `TODO.md`.
+
 The original audit content follows unchanged, as the historical record of the pre-Phase-1 state.
 
 ---

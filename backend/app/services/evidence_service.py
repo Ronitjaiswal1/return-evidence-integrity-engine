@@ -11,7 +11,7 @@ from app.imaging.validation import sanitize_original_filename, validate_upload
 from app.logging_config import get_logger
 from app.models.claim import Claim, ClaimStatus
 from app.models.evidence import Evidence
-from app.storage.file_storage import evidence_file_path, write_atomic
+from app.storage.file_storage import safe_file_path, write_atomic
 
 logger = get_logger(__name__)
 
@@ -55,7 +55,7 @@ def upload_evidence(
     db.add(evidence)
     db.flush()  # assigns evidence.id without committing yet
 
-    dest_path: Path = evidence_file_path(settings.evidence_storage_dir, evidence.id, validated.extension)
+    dest_path: Path = safe_file_path(settings.evidence_storage_dir, evidence.id, validated.extension)
     write_atomic(dest_path, file_bytes)
     evidence.stored_path = str(dest_path)
 

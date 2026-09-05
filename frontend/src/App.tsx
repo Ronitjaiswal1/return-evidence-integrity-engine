@@ -11,9 +11,10 @@ export default function App() {
       <header className="app-header">
         <h1>Return Evidence Integrity Engine</h1>
         <p className="app-subtitle">
-          Phase 2A. Two real evidence-integrity signals are implemented (evidence quality and
-          evidence reuse); manipulation detection, SKU consistency, claim/evidence consistency, and
-          the combined Evidence Integrity Score described in ARCHITECTURE.md are future work.
+          Phase 2B. Three real evidence-integrity signals are implemented (evidence quality,
+          evidence reuse, and product/SKU consistency against a demo catalog); manipulation
+          detection, claim/evidence consistency, and the combined Evidence Integrity Score
+          described in ARCHITECTURE.md are future work.
         </p>
       </header>
       <main>

@@ -19,6 +19,10 @@ export type SignalStatus =
   | "NO_PRIOR_MATCH"
   | "POSSIBLE_REUSE"
   | "HIGH_SIMILARITY_REUSE"
+  // sku_consistency
+  | "SKU_MATCH"
+  | "SKU_REVIEW"
+  | "SKU_MISMATCH"
   // shared by any signal
   | "ERROR";
 
@@ -27,8 +31,19 @@ export interface Claim {
   order_reference: string;
   claim_reason_category: ClaimReasonCategory;
   claim_reason_text: string | null;
+  product_sku: string | null;
   status: ClaimStatus;
   created_at: string;
+}
+
+// Demo/development catalog entry (see backend app/catalog/fixtures.py) --
+// never real merchant data.
+export interface Product {
+  sku: string;
+  name: string;
+  category: string;
+  description: string;
+  is_demo_catalog: boolean;
 }
 
 export interface Evidence {

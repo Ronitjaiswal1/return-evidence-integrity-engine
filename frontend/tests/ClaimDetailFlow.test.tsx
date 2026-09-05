@@ -9,6 +9,7 @@ const claim: ClaimDetailType = {
   order_reference: "ORD-1",
   claim_reason_category: "DAMAGED",
   claim_reason_text: "Screen cracked",
+  product_sku: "DEMO-SHOE-001",
   status: "CREATED",
   created_at: new Date().toISOString(),
   evidence: [],
@@ -63,10 +64,32 @@ const reuseSignal: AnalysisResult = {
   model_version: "reuse-phash-v1",
 };
 
+const skuSignal: AnalysisResult = {
+  id: "an-3",
+  claim_id: "claim-1",
+  evidence_id: "ev-1",
+  signal_name: "sku_consistency",
+  signal_value: 0.91,
+  signal_status: "SKU_MATCH",
+  explanation:
+    "The submitted evidence is visually consistent with the reference image for the claimed " +
+    "product 'Running Shoe' (DEMO-SHOE-001) (similarity 91.0%). This is a visual SKU-consistency " +
+    "signal intended to assist merchant verification -- it is not independently validated as a " +
+    "fraud classifier.",
+  raw_signals: {
+    claimed_sku: "DEMO-SHOE-001",
+    matched_sku: "DEMO-SHOE-001",
+    product_name: "Running Shoe",
+    similarity: 0.91,
+  },
+  analysis_timestamp: new Date().toISOString(),
+  model_version: "sku-consistency-v1",
+};
+
 const analysisReport: AnalysisReport = {
   claim_id: "claim-1",
   evidence_id: "ev-1",
-  signals: [baselineSignal, reuseSignal],
+  signals: [baselineSignal, reuseSignal, skuSignal],
 };
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -124,6 +147,14 @@ describe("ClaimDetail upload -> analyze -> result flow", () => {
     expect(screen.getByTestId("signal-card-evidence_reuse")).toBeInTheDocument();
     expect(screen.getByTestId("signal-value-evidence_reuse")).toHaveTextContent("0.94");
     expect(screen.getByText("POSSIBLE REUSE")).toBeInTheDocument();
+
+    // Third signal (Phase 2B): Product / SKU Consistency.
+    expect(screen.getByTestId("signal-card-sku_consistency")).toBeInTheDocument();
+    expect(screen.getByText("Product / SKU Consistency")).toBeInTheDocument();
+    expect(screen.getByTestId("signal-value-sku_consistency")).toHaveTextContent("0.91");
+    expect(screen.getByText("SKU MATCH")).toBeInTheDocument();
+    expect(screen.getByTestId("signal-claimed-sku")).toHaveTextContent("DEMO-SHOE-001");
+    expect(screen.getByText(/not independently validated as a fraud classifier/i)).toBeInTheDocument();
 
     // Careful, non-accusatory language: no fraud claim, explicit "not proof" framing.
     expect(screen.getByText(/evidence integrity signals/i)).toBeInTheDocument();

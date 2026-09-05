@@ -19,9 +19,12 @@ def ensure_storage_dir(storage_dir: str) -> Path:
     return path
 
 
-def evidence_file_path(storage_dir: str, evidence_id: str, extension: str) -> Path:
+def safe_file_path(storage_dir: str, file_id: str, extension: str) -> Path:
+    """Build a storage path from a server-generated id and extension only --
+    used for both evidence uploads and catalog reference images. Never takes
+    client-supplied input, which is what rules out path traversal."""
     safe_ext = "".join(ch for ch in extension if ch.isalnum()) or "bin"
-    return ensure_storage_dir(storage_dir) / f"{evidence_id}.{safe_ext}"
+    return ensure_storage_dir(storage_dir) / f"{file_id}.{safe_ext}"
 
 
 def write_atomic(dest_path: Path, data: bytes) -> None:

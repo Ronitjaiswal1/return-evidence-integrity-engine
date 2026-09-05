@@ -90,6 +90,10 @@ export default function ClaimDetail({ claimId, onBack }: Props) {
             <dd>{claim.claim_reason_text}</dd>
           </div>
         )}
+        <div>
+          <dt>Product / SKU</dt>
+          <dd>{claim.product_sku ?? "Not set"}</dd>
+        </div>
       </dl>
 
       <EvidenceUpload claimId={claimId} onUploaded={load} />

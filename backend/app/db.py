@@ -37,6 +37,18 @@ def init_db() -> None:
 
     Base.metadata.create_all(bind=engine)
 
+    # Idempotent: only inserts demo catalog products that don't already
+    # exist (see app.catalog.seed). Needs its own session since init_db()
+    # runs before any request-scoped session exists (e.g. at app startup).
+    from app.catalog.seed import seed_demo_catalog
+    from app.config import get_settings
+
+    session = SessionLocal()
+    try:
+        seed_demo_catalog(session, get_settings())
+    finally:
+        session.close()
+
 
 def get_db() -> Iterator[Session]:
     db = SessionLocal()

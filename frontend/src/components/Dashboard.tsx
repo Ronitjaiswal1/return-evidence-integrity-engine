@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ApiError, api } from "../api/client";
-import type { Claim } from "../types";
+import type { Claim, Product } from "../types";
 import ClaimForm from "./ClaimForm";
 import ErrorBanner from "./ErrorBanner";
 import LoadingSpinner from "./LoadingSpinner";
@@ -11,6 +11,7 @@ interface Props {
 
 export default function Dashboard({ onSelectClaim }: Props) {
   const [claims, setClaims] = useState<Claim[] | null>(null);
+  const [products, setProducts] = useState<Product[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   function loadClaims() {
@@ -23,12 +24,18 @@ export default function Dashboard({ onSelectClaim }: Props) {
 
   useEffect(() => {
     loadClaims();
+    // Catalog is static demo/development reference data (see
+    // app/catalog/fixtures.py) -- loaded once, not tied to the claims
+    // refresh cycle. A failure here degrades gracefully: the SKU picker in
+    // ClaimForm just has no options rather than blocking claim creation.
+    api.listCatalogProducts().then(setProducts).catch(() => setProducts([]));
   }, []);
 
   return (
     <section>
       <h2>Claims Dashboard</h2>
       <ClaimForm
+        products={products}
         onCreated={(claim) => {
           loadClaims();
           onSelectClaim(claim.id);
