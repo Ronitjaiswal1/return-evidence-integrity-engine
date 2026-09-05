@@ -1,0 +1,217 @@
+:root {
+  color-scheme: light;
+  --color-bg: #f7f8fa;
+  --color-surface: #ffffff;
+  --color-border: #dfe3e8;
+  --color-text: #1f2430;
+  --color-muted: #6b7280;
+  --color-primary: #2f5fda;
+  --color-danger-bg: #fdecec;
+  --color-danger-text: #9c2626;
+  --color-warn-bg: #fff8e6;
+  --color-warn-border: #f0c766;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+.app-shell {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 24px 20px 60px;
+}
+
+.app-header h1 {
+  margin-bottom: 4px;
+  font-size: 1.6rem;
+}
+
+.app-subtitle {
+  color: var(--color-muted);
+  font-size: 0.9rem;
+  margin-top: 0;
+}
+
+section {
+  margin-top: 24px;
+}
+
+.claim-form,
+.evidence-upload {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 16px;
+  margin-bottom: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.claim-form label,
+.evidence-upload label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+  color: var(--color-muted);
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+
+button {
+  font: inherit;
+  padding: 8px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--color-primary);
+  background: var(--color-primary);
+  color: white;
+  cursor: pointer;
+  width: fit-content;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.link-button {
+  background: none;
+  border: none;
+  color: var(--color-primary);
+  padding: 0;
+}
+
+.claim-list {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.claim-list-item {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+  text-align: left;
+}
+
+.claim-status,
+.signal-status {
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef1f5;
+}
+
+.status-analyzed {
+  background: #e4f6ea;
+}
+
+.status-error {
+  background: var(--color-danger-bg);
+  color: var(--color-danger-text);
+}
+
+.status-insufficient_evidence {
+  background: var(--color-warn-bg);
+}
+
+.evidence-list {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.evidence-item {
+  display: flex;
+  gap: 14px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.evidence-thumb {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: #eee;
+}
+
+.evidence-meta {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.analysis-result {
+  border-top: 1px dashed var(--color-border);
+  padding-top: 10px;
+  margin-top: 6px;
+}
+
+.analysis-banner {
+  background: var(--color-warn-bg);
+  border: 1px solid var(--color-warn-border);
+  border-radius: 6px;
+  padding: 10px;
+  font-size: 0.82rem;
+  margin-bottom: 10px;
+}
+
+.analysis-fields dt {
+  font-size: 0.75rem;
+  color: var(--color-muted);
+  margin-top: 6px;
+}
+
+.analysis-fields dd {
+  margin: 0;
+}
+
+.error-banner {
+  background: var(--color-danger-bg);
+  color: var(--color-danger-text);
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.85rem;
+}
+
+.loading-spinner {
+  font-size: 0.85rem;
+  color: var(--color-muted);
+}
+
+.empty-state {
+  color: var(--color-muted);
+  font-size: 0.9rem;
+}

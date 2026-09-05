@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Backend runtime data (SQLite DB + uploaded evidence files) -- never commit
+# real or test evidence data.
+backend/data/*.db
+backend/data/evidence/
+!backend/data/.gitkeep
+
+# Environment files with secrets
+.env
+backend/.env
+frontend/.env
+
+# Node / frontend
+node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/*.tsbuildinfo
+
+# Editor/OS cruft
+.DS_Store
+*.swp

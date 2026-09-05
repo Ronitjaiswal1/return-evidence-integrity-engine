@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, Enum, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db import Base
+
+
+class ClaimReasonCategory(str, enum.Enum):
+    DAMAGED = "DAMAGED"
+    WRONG_ITEM = "WRONG_ITEM"
+    NOT_AS_DESCRIBED = "NOT_AS_DESCRIBED"
+    DEFECTIVE = "DEFECTIVE"
+    OTHER = "OTHER"
+
+
+class ClaimStatus(str, enum.Enum):
+    CREATED = "CREATED"
+    EVIDENCE_UPLOADED = "EVIDENCE_UPLOADED"
+    ANALYZED = "ANALYZED"
+
+
+def _uuid() -> str:
+    return uuid.uuid4().hex
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Claim(Base):
+    __tablename__ = "claims"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    order_reference: Mapped[str] = mapped_column(String(200))
+    claim_reason_category: Mapped[ClaimReasonCategory] = mapped_column(
+        Enum(ClaimReasonCategory), default=ClaimReasonCategory.OTHER
+    )
+    claim_reason_text: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    status: Mapped[ClaimStatus] = mapped_column(Enum(ClaimStatus), default=ClaimStatus.CREATED)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+    evidence: Mapped[list["Evidence"]] = relationship(  # noqa: F821
+        back_populates="claim", cascade="all, delete-orphan"
+    )

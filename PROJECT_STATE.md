@@ -6,6 +6,41 @@
 
 ---
 
+## Phase 1 update (post-audit)
+
+Everything below this notice describes the repository **as it was before Phase 1 implementation**
+(useful history — it's the baseline this build started from). Phase 1 (Minimum MVP) has since been
+implemented on top of it. Current status, in brief:
+
+- **Backend** (`backend/`): FastAPI app implementing claim creation/retrieval, evidence upload,
+  untrusted-image validation (MIME/size/decode/decompression-bomb/EXIF/SHA-256), preprocessing, one
+  real baseline signal (`baseline_evidence_quality` — Laplacian-variance sharpness + resolution
+  adequacy), analysis run/retrieve endpoints, structured error handling, and logging. 40 backend
+  tests pass (unit + API).
+- **Frontend** (`frontend/`): React + Vite dashboard covering claim creation/selection, evidence
+  upload, analyze action, loading/error states, and a result view that explicitly separates the
+  current baseline signal from the not-yet-built manipulation/reuse/SKU/consistency signals. 6
+  frontend tests pass.
+- **Verified end-to-end**: backend flow via curl (create claim → upload → analyze → retrieve), and
+  the full UI flow via an actual headless-browser run (dashboard → create → upload → analyze →
+  result, plus the upload-rejection error path) — screenshotted, not just asserted.
+- **Two documented, deliberate deviations from `ARCHITECTURE.md`'s named tech choices** (not
+  architecture redesigns — no contradiction was found that required one):
+  1. **Database:** SQLite via SQLAlchemy instead of Postgres, for zero-setup local dev. Swapping
+     `DATABASE_URL` to a Postgres DSN later needs no application code changes. Postgres+pgvector
+     remains the target once a signal actually needs vector search (Phase 2+).
+  2. **Frontend framework:** Vite + React instead of Next.js. Phase 1 is a pure client-rendered SPA
+     against a separate API; Next.js's SSR/file-routing isn't exercised by anything built yet, and
+     Vite keeps local dev/test setup simpler. Revisit if a future phase actually needs SSR.
+- **What's NOT built yet**: Signals 2-4 (reuse, SKU consistency, claim/evidence consistency), risk
+  aggregation, the LOW/MEDIUM/HIGH tiering, the ₹ financial model, the synthetic dataset + held-out
+  split, the evaluation harness, authentication/multi-tenancy, and Postgres/pgvector. See `TODO.md`
+  for the itemized list and `IMPLEMENTATION_PLAN.md` for the Phase 2 order.
+
+The original audit content follows unchanged, as the historical record of the pre-Phase-1 state.
+
+---
+
 ## Audit method
 
 Checked, in order: git log/branches/remotes across the whole repo (not just the working tree), full recursive file listing, hidden files, package/dependency manifests, test directories, dataset directories, documentation files, and the sandbox's available runtimes (Python/Node/Docker/Postgres) since none of that is pinned in-repo yet.
