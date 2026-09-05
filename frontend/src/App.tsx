@@ -11,10 +11,10 @@ export default function App() {
       <header className="app-header">
         <h1>Return Evidence Integrity Engine</h1>
         <p className="app-subtitle">
-          Phase 2C. Four real evidence-integrity signals are implemented: a baseline evidence
-          quality check, plus three of ARCHITECTURE.md's four named signals -- evidence reuse,
-          product/SKU consistency, and claim/evidence consistency. AI-manipulation detection
-          (Signal 1), risk aggregation, and the combined Evidence Integrity Score are future work.
+          Phase 2D. Five real evidence-integrity signals are implemented: a baseline evidence
+          quality check, all four of ARCHITECTURE.md's named signals -- digital evidence integrity,
+          evidence reuse, product/SKU consistency, and claim/evidence consistency. Risk aggregation
+          and the combined Evidence Integrity Score are future work.
         </p>
       </header>
       <main>

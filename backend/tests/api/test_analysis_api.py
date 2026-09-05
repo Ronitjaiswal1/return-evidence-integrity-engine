@@ -3,7 +3,7 @@ from __future__ import annotations
 from io import BytesIO
 
 from app.catalog.fixtures import CATALOG_FIXTURES
-from tests.conftest import make_image_bytes
+from tests.conftest import make_image_bytes, make_natural_photo_bytes, make_spliced_photo_bytes
 
 _FIXTURES_BY_SKU = {f.sku: f for f in CATALOG_FIXTURES}
 
@@ -45,6 +45,7 @@ def test_run_analysis_returns_report_with_both_signals(client):
         "evidence_reuse",
         "sku_consistency",
         "claim_evidence_consistency",
+        "digital_evidence_integrity",
     }
 
     baseline = _signal(report, "baseline_evidence_quality")
@@ -323,4 +324,69 @@ def test_all_four_signals_present_in_report(client):
         "evidence_reuse",
         "sku_consistency",
         "claim_evidence_consistency",
+        "digital_evidence_integrity",
     }
+
+
+# --- Digital evidence integrity, full API path (Phase 2D) -------------------
+
+
+def test_digital_evidence_integrity_full_path_normal_photo(client):
+    """create claim -> upload evidence -> analyze -> retrieve digital
+    integrity signal (Phase 2D's core scenario)."""
+    claim_id = client.post("/api/claims", json={"order_reference": "ORD-DEI-1"}).json()["id"]
+    evidence = client.post(
+        f"/api/claims/{claim_id}/evidence",
+        files={"file": ("photo.jpg", make_natural_photo_bytes(), "image/jpeg")},
+    ).json()
+
+    report = client.post(f"/api/claims/{claim_id}/evidence/{evidence['id']}/analysis").json()
+
+    digital_integrity = _signal(report, "digital_evidence_integrity")
+    assert digital_integrity["signal_status"] == "NO_INTEGRITY_CONCERN"
+    assert digital_integrity["model_version"] == "digital-integrity-v1"
+    assert "does not establish that the customer" in digital_integrity["explanation"].lower()
+    for field in ("forensic_indicators", "compression_indicators", "metadata_indicators", "model_indicators"):
+        assert field in digital_integrity["raw_signals"]
+
+    resp = client.get(f"/api/claims/{claim_id}/evidence/{evidence['id']}/analysis")
+    assert resp.status_code == 200
+    fetched_digital_integrity = _signal(resp.json(), "digital_evidence_integrity")
+    assert fetched_digital_integrity["signal_status"] == "NO_INTEGRITY_CONCERN"
+
+
+def test_digital_evidence_integrity_full_path_spliced_photo(client):
+    claim_id = client.post("/api/claims", json={"order_reference": "ORD-DEI-2"}).json()["id"]
+    evidence = client.post(
+        f"/api/claims/{claim_id}/evidence",
+        files={"file": ("photo.jpg", make_spliced_photo_bytes(), "image/jpeg")},
+    ).json()
+
+    report = client.post(f"/api/claims/{claim_id}/evidence/{evidence['id']}/analysis").json()
+
+    digital_integrity = _signal(report, "digital_evidence_integrity")
+    assert digital_integrity["signal_status"] == "MANIPULATION_INDICATORS"
+    lowered = digital_integrity["explanation"].lower()
+    for phrase in ("fraud detected", "customer is fraudulent", "malicious customer", "customer fabricated"):
+        assert phrase not in lowered
+
+
+def test_digital_evidence_integrity_full_path_insufficient_evidence(client):
+    from io import BytesIO
+
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGB", (20, 20), (100, 100, 100)).save(buf, format="JPEG")
+
+    claim_id = client.post("/api/claims", json={"order_reference": "ORD-DEI-3"}).json()["id"]
+    evidence = client.post(
+        f"/api/claims/{claim_id}/evidence",
+        files={"file": ("tiny.jpg", buf.getvalue(), "image/jpeg")},
+    ).json()
+
+    report = client.post(f"/api/claims/{claim_id}/evidence/{evidence['id']}/analysis").json()
+
+    digital_integrity = _signal(report, "digital_evidence_integrity")
+    assert digital_integrity["signal_status"] == "INSUFFICIENT_EVIDENCE"
+    assert digital_integrity["signal_value"] is None

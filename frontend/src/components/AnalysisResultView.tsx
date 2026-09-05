@@ -8,6 +8,7 @@ const SIGNAL_LABELS: Record<string, string> = {
   evidence_reuse: "Evidence reuse",
   sku_consistency: "Product / SKU Consistency",
   claim_evidence_consistency: "Claim / Evidence Consistency",
+  digital_evidence_integrity: "Digital Evidence Integrity",
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -23,6 +24,9 @@ const STATUS_LABELS: Record<string, string> = {
   CLAIM_CONSISTENT: "CLAIM CONSISTENT",
   CLAIM_REVIEW: "CLAIM REVIEW",
   CLAIM_EVIDENCE_MISMATCH: "CLAIM EVIDENCE MISMATCH",
+  NO_INTEGRITY_CONCERN: "NO INTEGRITY CONCERN",
+  INTEGRITY_REVIEW: "INTEGRITY REVIEW",
+  MANIPULATION_INDICATORS: "MANIPULATION INDICATORS",
 };
 
 const VALUE_LABELS: Record<string, string> = {
@@ -30,6 +34,7 @@ const VALUE_LABELS: Record<string, string> = {
   evidence_reuse: "Similarity score",
   sku_consistency: "Similarity",
   claim_evidence_consistency: "Supporting similarity",
+  digital_evidence_integrity: "Concern score",
 };
 
 // "DAMAGED_PRODUCT" -> "Damaged Product"

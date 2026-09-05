@@ -27,6 +27,10 @@ export type SignalStatus =
   | "CLAIM_CONSISTENT"
   | "CLAIM_REVIEW"
   | "CLAIM_EVIDENCE_MISMATCH"
+  // digital_evidence_integrity
+  | "NO_INTEGRITY_CONCERN"
+  | "INTEGRITY_REVIEW"
+  | "MANIPULATION_INDICATORS"
   // shared by any signal
   | "ERROR";
 

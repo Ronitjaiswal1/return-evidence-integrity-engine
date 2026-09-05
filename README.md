@@ -4,22 +4,80 @@ A defensive merchant risk system for evaluating return/refund evidence. See `ARC
 the full design, `PROJECT_STATE.md` for the current build status, `IMPLEMENTATION_PLAN.md` for the
 phased build order, and `RISK_REGISTER.md` for tracked risks.
 
-**Current status: Phase 2C.** Four real signals are implemented end-to-end — a baseline
-evidence-quality check (sharpness + resolution), an evidence-reuse (recycling) check
+**Current status: Phase 2D.** Five real signals are implemented end-to-end — a baseline
+evidence-quality check (sharpness + resolution), a digital evidence integrity check (forensic +
+metadata indicators of possible manipulation), an evidence-reuse (recycling) check
 (perceptual-hash similarity against previously submitted evidence), a product/SKU consistency
 check (visual similarity against a small demo product catalog), and a claim/evidence consistency
-check (does the evidence support the stated return reason). Risk aggregation, the LOW/MEDIUM/HIGH
-tier, and the ₹ financial model described in `ARCHITECTURE.md` are **not yet built**, and
-AI-manipulation detection (Signal 1) remains unimplemented. Nothing in this codebase claims to
-detect fraud yet — see `TODO.md` for exactly what remains.
+check (does the evidence support the stated return reason). All four signals named in
+`ARCHITECTURE.md` now exist. Risk aggregation, the LOW/MEDIUM/HIGH tier, and the ₹ financial model
+described in `ARCHITECTURE.md` are **not yet built**. Nothing in this codebase claims to detect
+fraud yet — see `TODO.md` for exactly what remains.
 
 ## What works right now
 
 Merchant → create/select a return claim (optionally tagging it with a claim reason and a
 demo-catalog product SKU) → upload an evidence photo → backend validates and preprocesses it → runs
-all four implemented signals (evidence quality, evidence reuse, SKU consistency, claim/evidence
-consistency) → frontend displays all four structured results independently. This is a real, working
-vertical slice, not a mock.
+all five implemented signals (evidence quality, digital evidence integrity, evidence reuse, SKU
+consistency, claim/evidence consistency) → frontend displays all five structured results
+independently. This is a real, working vertical slice, not a mock.
+
+## The digital evidence integrity signal
+
+**What it does:** reports measurable indicators of digital manipulation, synthetic generation, or
+metadata/image-integrity anomalies in a submitted evidence photo. It is **not a generic "AI image
+detector"** and **not a fraud detector** — it never states or implies "customer fraud," "fraudulent
+return," "malicious customer," or "fabricated claim." Four indicator groups feed one blended concern
+score:
+
+- **Error-Level-Analysis (ELA) local-anomaly indicator** — resaves the image at a fixed reference
+  JPEG quality and measures how far the most extreme region's re-compression error deviates from the
+  image's overall error. A uniform, single-generation photo (or one that was simply, uniformly
+  recompressed a second time) produces a spatially even error map; a region that was compressed
+  independently before being pasted into the rest of the image (a splice) typically stands out. This
+  is the strongest, most discriminative indicator this baseline can genuinely compute.
+- **Per-cell noise/texture-consistency indicator** — a second, independent, corroborating check for
+  regions with a distinctly different noise character than their surroundings.
+- **JPEG quantization-table indicator** — purely descriptive diagnostic data; does not attempt to
+  reverse-engineer a "JPEG quality" percentage.
+- **EXIF metadata-anomaly indicators** — an editing-software name marker in the `Software` tag, and a
+  logically inconsistent timestamp pair. **Missing EXIF alone is never treated as suspicious** — most
+  legitimate upload pipelines (WhatsApp, browsers, screenshots) strip it entirely from perfectly
+  ordinary photos.
+
+Result is one of `NO_INTEGRITY_CONCERN`, `INTEGRITY_REVIEW`, `MANIPULATION_INDICATORS`, or
+`INSUFFICIENT_EVIDENCE` (image too small for the grid-based indicators to compute reliably). The
+four indicators are blended with documented, non-validated weights chosen so that **a single weak
+indicator alone can never reach `MANIPULATION_INDICATORS`** — only multiple corroborating indicators
+together can.
+
+**What it does NOT prove:** that the customer digitally altered the evidence, or that anything wrong
+happened. `MANIPULATION_INDICATORS` means *"this image contains measurable characteristics
+associated with possible digital editing or image-integrity anomalies — verify manually,"* never
+*"the customer fabricated this."* It also cannot detect a cleanly, wholly AI-generated image that was
+never independently compressed or composited (there's no local splice seam for these indicators to
+find), and it is prone to false positives on flat-color, hard-edge synthetic images (screenshots,
+simple graphics) that lack natural photographic noise. See `app/signals/digital_evidence_integrity.py`'s
+module docstring and `RISK_REGISTER.md`'s "Digital Evidence Integrity Signal" section for the full
+list of known failure modes.
+
+**Optional Layer 2 (not implemented):** a `DigitalIntegrityModelAnalyzer` interface for a future
+local, pretrained manipulation-detection model is defined and fully wired into the scoring logic,
+but ships only with a `NullModelAnalyzer` default (always unavailable) — this project's dependencies
+remain Pillow + numpy only, and adding an ML framework, a paid API, or a heavy model download was
+judged out of scope for this phase.
+
+### Testing the digital-evidence-integrity signal specifically
+
+```bash
+cd backend && source .venv/bin/activate
+pytest tests/unit/test_metadata_forensics.py tests/unit/test_forensic_features.py tests/unit/test_digital_evidence_integrity_signal.py -v
+```
+
+Or manually, via the API: upload a normal photo, analyze it (expect `NO_INTEGRITY_CONCERN`), then
+upload a copy that was uniformly recompressed at a different JPEG quality (expect the same — ordinary
+recompression is never flagged), then upload an image with a genuinely spliced/pasted region (expect
+`MANIPULATION_INDICATORS`), and check the `digital_evidence_integrity` signal in each response.
 
 ## The evidence-reuse signal
 
@@ -158,8 +216,8 @@ mapped to.
 ## Repository layout
 
 ```
-backend/    FastAPI application (Phase 2C API + 4 signals + demo catalog + tests)
-frontend/   React + Vite dashboard (Phase 2C UI + tests)
+backend/    FastAPI application (Phase 2D API + 5 signals + demo catalog + tests)
+frontend/   React + Vite dashboard (Phase 2D UI + tests)
 ARCHITECTURE.md, PROJECT_STATE.md, IMPLEMENTATION_PLAN.md, RISK_REGISTER.md
 ```
 
@@ -207,7 +265,7 @@ file-based routing actually becomes useful.
 
 ## Running tests
 
-Backend (131 tests: unit + API):
+Backend (174 tests: unit + API):
 
 ```bash
 cd backend
@@ -224,10 +282,14 @@ npm test
 
 ## What this build deliberately does NOT do
 
-- It does not detect AI-generated or manipulated images (Signal 1 — not implemented).
 - It does not compute an Evidence Integrity Score, a risk tier, or a ₹ exposure estimate — there is
   no aggregator yet; each signal is reported independently.
 - It does not make or recommend an approve/deny decision.
+- Its digital-evidence-integrity signal is a classical forensic/metadata baseline, not a generic
+  AI-image classifier: it cannot detect a cleanly, wholly AI-generated image with no local splice
+  seam, is prone to false positives on flat-color/hard-edge synthetic images that lack natural
+  photographic noise, and its thresholds are an engineering baseline from this project's own small
+  test-fixture set — no pretrained manipulation-detection model is wired up in this build.
 - Its evidence-reuse signal does not use embeddings or a vector database (pHash baseline only), and
   is not robust to cropping, rotation, or heavy filters — only resize and recompression are covered.
 - Its SKU-consistency signal does not use a learned embedding or VLM (classical color/shape
@@ -241,7 +303,8 @@ npm test
   verdict, and its `MISSING_PART`/`EMPTY_PACKAGE` classification depends on a small, English-only
   keyword list applied to free-text claim reasons.
 
-All of the above are later-phase work per `ARCHITECTURE.md` and `IMPLEMENTATION_PLAN.md`. The four
-signals that exist (`baseline_evidence_quality`, `evidence_reuse`, `sku_consistency`,
-`claim_evidence_consistency`) each answer one narrow, literally-true question about the evidence —
-never "is this claim fraudulent" — and say so explicitly in every result they return.
+All of the above are later-phase work per `ARCHITECTURE.md` and `IMPLEMENTATION_PLAN.md`. The five
+signals that exist (`baseline_evidence_quality`, `digital_evidence_integrity`, `evidence_reuse`,
+`sku_consistency`, `claim_evidence_consistency`) each answer one narrow, literally-true question
+about the evidence — never "is this claim fraudulent" — and say so explicitly in every result they
+return.

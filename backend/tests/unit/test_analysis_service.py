@@ -9,7 +9,7 @@ from app.config import Settings
 from app.models.claim import ClaimReasonCategory
 from app.schemas.claim import ClaimCreate
 from app.services import analysis_service, claim_service, evidence_service
-from tests.conftest import make_structured_image_bytes
+from tests.conftest import make_natural_photo_bytes, make_spliced_photo_bytes, make_structured_image_bytes
 
 _FIXTURES_BY_SKU = {f.sku: f for f in CATALOG_FIXTURES}
 
@@ -128,6 +128,7 @@ def test_get_latest_analysis_report_returns_both_signals(db, settings):
         "evidence_reuse",
         "sku_consistency",
         "claim_evidence_consistency",
+        "digital_evidence_integrity",
     }
 
 
@@ -279,5 +280,72 @@ def test_unknown_other_claim_is_insufficient_evidence(db, settings):
     records = analysis_service.run_analysis(db, claim, evidence, settings)
 
     result = _claim_evidence_result(records)
+    assert result.signal_status == "INSUFFICIENT_EVIDENCE"
+    assert result.signal_value is None
+
+
+# --- Digital evidence integrity, end to end through run_analysis -----------
+
+
+def _digital_integrity_result(records):
+    matches = [r for r in records if r.signal_name == "digital_evidence_integrity"]
+    assert matches, "digital_evidence_integrity signal did not run"
+    return matches[0]
+
+
+def _upload_bytes(db, settings, order_reference: str, image_bytes: bytes):
+    claim = claim_service.create_claim(
+        db, ClaimCreate(order_reference=order_reference, claim_reason_category=ClaimReasonCategory.DAMAGED)
+    )
+    evidence = evidence_service.upload_evidence(db, claim, image_bytes, "image/jpeg", "photo.jpg", settings)
+    return claim, evidence
+
+
+def test_normal_photo_yields_no_integrity_concern(db, settings):
+    claim, evidence = _upload_bytes(db, settings, "ORD-DEI-NORMAL", make_natural_photo_bytes())
+    records = analysis_service.run_analysis(db, claim, evidence, settings)
+
+    result = _digital_integrity_result(records)
+    assert result.signal_status == "NO_INTEGRITY_CONCERN"
+
+
+def test_recompressed_photo_does_not_trigger_manipulation_indicators(db, settings):
+    original = make_natural_photo_bytes()
+    from io import BytesIO
+
+    from PIL import Image
+
+    image = Image.open(BytesIO(original)).convert("RGB")
+    buf = BytesIO()
+    image.save(buf, format="JPEG", quality=50)
+
+    claim, evidence = _upload_bytes(db, settings, "ORD-DEI-RECOMPRESS", buf.getvalue())
+    records = analysis_service.run_analysis(db, claim, evidence, settings)
+
+    result = _digital_integrity_result(records)
+    assert result.signal_status != "MANIPULATION_INDICATORS"
+
+
+def test_spliced_photo_yields_manipulation_indicators(db, settings):
+    claim, evidence = _upload_bytes(db, settings, "ORD-DEI-SPLICED", make_spliced_photo_bytes())
+    records = analysis_service.run_analysis(db, claim, evidence, settings)
+
+    result = _digital_integrity_result(records)
+    assert result.signal_status == "MANIPULATION_INDICATORS"
+    assert result.signal_value is not None
+
+
+def test_low_quality_photo_yields_insufficient_evidence(db, settings):
+    from io import BytesIO
+
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGB", (20, 20), (100, 100, 100)).save(buf, format="JPEG")
+
+    claim, evidence = _upload_bytes(db, settings, "ORD-DEI-TINY", buf.getvalue())
+    records = analysis_service.run_analysis(db, claim, evidence, settings)
+
+    result = _digital_integrity_result(records)
     assert result.signal_status == "INSUFFICIENT_EVIDENCE"
     assert result.signal_value is None

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from io import BytesIO
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
@@ -126,3 +127,60 @@ def make_structured_image_bytes(
     buf = BytesIO()
     make_structured_image(variant, size).save(buf, format=fmt, quality=quality)
     return buf.getvalue()
+
+
+def make_natural_photo_bytes(
+    width: int = 400, height: int = 300, seed: int = 1, quality: int = 85
+) -> bytes:
+    """A synthetic but photo-LIKE image (smooth gradient + per-pixel
+    Gaussian noise), used specifically by the digital-evidence-integrity
+    signal's tests -- unlike make_image_bytes/make_structured_image_bytes
+    (flat colors, hard geometric edges), this has plausible photographic
+    noise texture, which the forensic indicators (ELA, noise consistency)
+    need to behave meaningfully. A flat-color/hard-edge test image is a
+    documented false-positive case for those indicators (see
+    RISK_REGISTER.md's "Digital Evidence Integrity Signal" section) -- it is
+    not a "normal photograph" from this signal's point of view."""
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:height, 0:width]
+    base = xx / width * 120 + yy / height * 80 + 40
+    noise = rng.normal(0, 8, size=(height, width))
+    channel_noise = rng.normal(0, 6, size=(height, width, 3))
+    arr = np.clip(base[..., None] + noise[..., None] + channel_noise, 0, 255).astype(np.uint8)
+    buf = BytesIO()
+    Image.fromarray(arr, "RGB").save(buf, format="JPEG", quality=quality)
+    return buf.getvalue()
+
+
+def make_spliced_photo_bytes(width: int = 400, height: int = 300, final_quality: int = 85) -> bytes:
+    """A controlled "digitally modified" fixture: a 100x100 patch from a
+    different source image, pre-compressed heavily on its own before being
+    pasted into a never-independently-compressed background, then the whole
+    composite saved once. This is the genuine, explainable splice scenario
+    Error-Level-Analysis is designed to catch -- see
+    app.imaging.forensic_features's module docstring."""
+    rng = np.random.default_rng(1)
+    yy, xx = np.mgrid[0:height, 0:width]
+    base = xx / width * 120 + yy / height * 80 + 40
+    bg_noise = rng.normal(0, 8, size=(height, width))
+    bg_arr = np.clip(
+        base[..., None] + bg_noise[..., None] + rng.normal(0, 6, size=(height, width, 3)), 0, 255
+    ).astype(np.uint8)
+    background = Image.fromarray(bg_arr, "RGB")
+
+    rng2 = np.random.default_rng(2)
+    patch_noise = rng2.normal(0, 8, size=(height, width))
+    patch_arr = np.clip(
+        base[..., None] + patch_noise[..., None] + rng2.normal(0, 6, size=(height, width, 3)), 0, 255
+    ).astype(np.uint8)
+    patch_source = Image.fromarray(patch_arr, "RGB")
+    patch_buf = BytesIO()
+    patch_source.save(patch_buf, format="JPEG", quality=15)
+    patch_buf.seek(0)
+    precompressed_patch = Image.open(patch_buf).convert("RGB")
+
+    composite = background.copy()
+    composite.paste(precompressed_patch.crop((50, 50, 150, 150)), (200, 150))
+    out = BytesIO()
+    composite.save(out, format="JPEG", quality=final_quality)
+    return out.getvalue()

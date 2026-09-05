@@ -25,6 +25,7 @@ from app.signals.base import (
 )
 from app.signals.baseline_quality import BaselineEvidenceQualitySignal
 from app.signals.claim_evidence_consistency import ClaimEvidenceConsistencySignal
+from app.signals.digital_evidence_integrity import DigitalEvidenceIntegritySignal
 from app.signals.evidence_reuse import EvidenceReuseSignal
 from app.signals.sku_consistency import SKUConsistencySignal
 from app.storage.file_storage import read_bytes
@@ -40,6 +41,7 @@ SIGNAL_REGISTRY: list[type[BaseSignal]] = [
     EvidenceReuseSignal,
     SKUConsistencySignal,
     ClaimEvidenceConsistencySignal,
+    DigitalEvidenceIntegritySignal,
 ]
 
 # Signals whose result claim_evidence_consistency needs to reference (see

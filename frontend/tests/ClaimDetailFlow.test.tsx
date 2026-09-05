@@ -106,10 +106,34 @@ const claimEvidenceSignal: AnalysisResult = {
   model_version: "claim-evidence-consistency-v1",
 };
 
+const digitalIntegritySignal: AnalysisResult = {
+  id: "an-5",
+  claim_id: "claim-1",
+  evidence_id: "ev-1",
+  signal_name: "digital_evidence_integrity",
+  signal_value: 0.18,
+  signal_status: "INTEGRITY_REVIEW",
+  explanation:
+    "The image contains one or more measurable image-integrity indicators that warrant " +
+    "additional verification (combined concern score 0.18). This signal does not establish " +
+    "customer fraud.",
+  raw_signals: {
+    forensic_indicators: {
+      error_level_analysis: { available: true, max_deviation_ratio: 0.25 },
+      noise_consistency: { available: true, coefficient_of_variation: 0.12 },
+    },
+    compression_indicators: { available: true, chroma_luma_ratio: 1.4 },
+    metadata_indicators: { exif_present: false, editing_software_detected: false },
+    model_indicators: { available: false, reason: "no_local_model_wired_into_this_build" },
+  },
+  analysis_timestamp: new Date().toISOString(),
+  model_version: "digital-integrity-v1",
+};
+
 const analysisReport: AnalysisReport = {
   claim_id: "claim-1",
   evidence_id: "ev-1",
-  signals: [baselineSignal, reuseSignal, skuSignal, claimEvidenceSignal],
+  signals: [baselineSignal, reuseSignal, skuSignal, claimEvidenceSignal, digitalIntegritySignal],
 };
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -183,6 +207,13 @@ describe("ClaimDetail upload -> analyze -> result flow", () => {
     expect(screen.getByTestId("signal-claim-category")).toHaveTextContent("Damaged Product");
     // No fabricated value shown when the signal genuinely has none to report.
     expect(screen.queryByTestId("signal-value-claim_evidence_consistency")).not.toBeInTheDocument();
+
+    // Fifth signal (Phase 2D): Digital Evidence Integrity.
+    expect(screen.getByTestId("signal-card-digital_evidence_integrity")).toBeInTheDocument();
+    expect(screen.getByText("Digital Evidence Integrity")).toBeInTheDocument();
+    expect(screen.getByText("INTEGRITY REVIEW")).toBeInTheDocument();
+    expect(screen.getByTestId("signal-value-digital_evidence_integrity")).toHaveTextContent("0.18");
+    expect(screen.getByText(/does not establish\s+customer fraud/i)).toBeInTheDocument();
 
     // Careful, non-accusatory language: no fraud claim, explicit "not proof" framing.
     expect(screen.getByText(/evidence integrity signals/i)).toBeInTheDocument();

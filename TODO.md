@@ -133,17 +133,65 @@ phase progresses; don't let it drift from what's actually merged.
       underneath), and an OTHER claim (`INSUFFICIENT_EVIDENCE`); full UI flow screenshotted showing
       all four signal cards together in the requested order
 
-## Phase 2D (proposed next) — Risk Aggregation & Evidence Integrity Score — NOT STARTED
+## Phase 2D — Digital Evidence Integrity Signal — DONE (this commit)
+
+- [x] Signal 1 (`digital_evidence_integrity`) implemented, the fourth and last named signal from
+      `ARCHITECTURE.md` — NOT a generic AI-image detector and NOT a fraud detector; reports
+      digital-manipulation/synthetic-generation/metadata/image-integrity INDICATORS only, never a
+      "customer is fraudulent" conclusion
+- [x] Multiple defensible, genuinely-computed low-level indicators, never one mysterious binary
+      classifier and never a fabricated proxy (no "if entropy > X: AI_GENERATED", no "if EXIF
+      missing: manipulated"):
+      - Error-Level-Analysis (ELA) local-anomaly indicator (`app/imaging/forensic_features.py`):
+        resaves the image at a fixed reference JPEG quality and measures how far the most extreme
+        grid cell's error deviates from the image's overall error — a genuinely spliced,
+        independently-precompressed patch produces a large local deviation; a uniform, whole-image
+        recompression does not (by design)
+      - Per-cell noise/texture-consistency indicator: coefficient of variation of per-cell
+        Laplacian-variance texture estimates, a second, independent corroborating signal
+      - JPEG quantization-table descriptive indicator: purely diagnostic (mean quantization step,
+        chroma/luma ratio); flags only the unusual case of a JPEG with no quantization table at all
+      - EXIF metadata-anomaly indicators (`app/imaging/metadata_forensics.py`): an editing-software
+        name marker in the `Software` tag, and a logically inconsistent timestamp pair (modified
+        before originally created) — missing EXIF alone NEVER contributes, since most legitimate
+        upload pipelines (WhatsApp, browsers, screenshots) strip it entirely
+- [x] All four indicator groups blended into one concern score via documented, non-validated
+      weights (`app/config.py`); two thresholds map the score to
+      `NO_INTEGRITY_CONCERN`/`INTEGRITY_REVIEW`/`MANIPULATION_INDICATORS`, calibrated so a single
+      weak indicator alone can never reach the strongest status — only multiple corroborating
+      indicators together can
+- [x] Optional Layer 2 (`DigitalIntegrityModelAnalyzer`, following the exact pattern
+      `ClaimEvidenceSemanticAnalyzer` established in Phase 2C) — interface + `NullModelAnalyzer`
+      default only; no real pretrained model ships this phase (this project has no ML framework
+      dependency beyond Pillow + numpy, and adding one was judged not practical within scope)
+- [x] `INSUFFICIENT_EVIDENCE` for images below a minimum size the grid-based indicators need to
+      compute a reliable per-region comparison, rather than a degenerate/unreliable score
+- [x] Backend tests: 174 passing (131 unchanged + 43 new: metadata-indicator extraction, ELA/noise/
+      quantization forensic-feature computation on controlled normal/recompressed/spliced fixtures,
+      signal-level status classification incl. the "single weak indicator cannot reach the strongest
+      status" guard, an optional-analyzer interface with a stub, service-level and API-level
+      end-to-end scenarios) -- all Phase 1/2A/2B/2C tests unchanged in behavior
+- [x] Frontend tests: 7 passing (updated for the five-signal report)
+- [x] Verified manually end-to-end: curl scenarios for a normal photograph (`NO_INTEGRITY_CONCERN`),
+      a uniformly (globally) recompressed copy of it (still not `MANIPULATION_INDICATORS` -- ordinary
+      recompression alone is never flagged), a controlled spliced-patch fixture
+      (`MANIPULATION_INDICATORS`, concern score 0.68), and an undersized image
+      (`INSUFFICIENT_EVIDENCE`); full UI flow screenshotted showing all five signal cards together
+
+## Phase 2E (proposed next) — Risk Aggregation & Evidence Integrity Score — NOT STARTED
 
 - [ ] Risk aggregation: confidence-weighted combination of all four signals → Evidence Integrity
       Score + LOW/MEDIUM/HIGH tier → AUTO APPROVE / MANUAL REVIEW / HOLD action mapping
-      (`ARCHITECTURE.md` §1.2, §5.5) — all four signals now exist; this is the first phase where
-      combining them into one score is actually in scope
+      (`ARCHITECTURE.md` §1.2, §5.5) — all four named signals now exist; this is the first phase
+      where combining them into one score is actually in scope
 - [ ] Explanation/decision surface: a merchant-facing summary that cites which specific signals
       drove the aggregate tier, building on each signal's existing per-signal explanation text
 - [ ] Financial model: ₹ exposure + expected loss/savings formulas (`ARCHITECTURE.md` §12)
-- [ ] Signal 1: AI-manipulation detection — still entirely unimplemented; `baseline_evidence_quality`
-      is a quality/usability check, explicitly not a substitute (see its own module docstring)
+- [ ] Digital-evidence-integrity signal upgrade: a real Layer 2 model implementing
+      `DigitalIntegrityModelAnalyzer` (see `app/signals/digital_evidence_integrity.py`) — the
+      interface exists and is tested; no real pretrained detector is wired up yet. Also: evaluate
+      against a real manipulated-evidence dataset (none exists for this project yet), and
+      re-calibrate the ELA/noise-consistency thresholds beyond this project's own small fixture set
 - [ ] SKU-signal upgrade: embedding similarity (CLIP/SigLIP-class model) layered on top of (not
       replacing) the classical descriptor baseline, plus VLM-assist for the ambiguous score band
       (`ARCHITECTURE.md` §5.3) -- deferred to keep dependency footprint light (see
@@ -192,6 +240,9 @@ phase progresses; don't let it drift from what's actually merged.
 - Any production VLM/LLM infrastructure (real API integration, credentials, model hosting) for the
   claim/evidence-consistency signal — explicitly out of scope per the Phase 2C task brief; only the
   interface and a no-op default are shipped
+- Any production pretrained manipulation/AI-image-detection model, paid API, or heavy model download
+  for the digital-evidence-integrity signal — explicitly out of scope per the Phase 2D task brief;
+  only the classical forensic/metadata baseline and an unused optional-model interface are shipped
 
 ## Known limitations (see PROJECT_STATE.md for full detail)
 
@@ -202,6 +253,13 @@ phase progresses; don't let it drift from what's actually merged.
 - All four named signals exist, but there is still no aggregate score, tier, or recommended
   action — each signal is independently explainable and none of them, individually or combined, is
   a fraud assessment
+- Digital-evidence-integrity signal is a classical forensic/metadata baseline, not a generic
+  AI-image classifier: it cannot detect AI-generated images that were never independently
+  compressed/composited (a single, clean, whole-image AI generation has no local splice seam for
+  ELA/noise-consistency to find), is prone to false positives on flat-color/hard-edge synthetic
+  images (screenshots, simple graphics) that lack natural photographic noise, and its thresholds are
+  an engineering baseline from this project's own small fixture set only (see RISK_REGISTER.md,
+  DEI-1 through DEI-8)
 - Reuse signal is pHash-only: robust to resize/recompression, NOT robust to crop, rotation, heavy
   filters, or watermark overlays (see RISK_REGISTER.md, REUSE-1/REUSE-2)
 - SKU-consistency signal is a classical color/shape descriptor, not a learned embedding: robust (on

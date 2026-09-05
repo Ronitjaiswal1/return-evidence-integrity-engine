@@ -226,6 +226,105 @@ submitted evidence is reasonably consistent with the customer's stated return re
   the synthetic dataset + held-out split, the evaluation harness, authentication/multi-tenancy,
   embeddings, pgvector, and any real Layer-2 semantic-analyzer implementation. See `TODO.md`.
 
+## Phase 2D update — Digital Evidence Integrity Signal
+
+Fourth and final named signal implemented: `digital_evidence_integrity` ("Signal 1" in
+`ARCHITECTURE.md`'s numbering), reporting measurable digital-manipulation / synthetic-generation /
+metadata / image-integrity indicators. Current state:
+
+- **This is NOT a generic "AI image detector" and NOT a fraud detector.** No status or explanation
+  string this signal can produce ever states or implies "customer fraud," "fraudulent return,"
+  "malicious customer," or "fabricated claim" -- tested explicitly (see
+  `test_digital_evidence_integrity_signal.py::test_manipulation_indicators_explanation_never_states_fraud_outright`).
+  Its strongest status, `MANIPULATION_INDICATORS`, means "the image contains measurable
+  characteristics associated with possible digital editing or image-integrity anomalies," not "the
+  customer fabricated the evidence."
+- **Multiple defensible, genuinely-computed indicators, never one mysterious classifier.** Four
+  indicator groups, each documented with exactly what it measures and its known limitations:
+  - **Error-Level-Analysis (ELA) local-anomaly indicator** (`app/imaging/forensic_features.py`):
+    resaves the image at a fixed reference JPEG quality and measures how far the most extreme grid
+    cell's mean re-compression error deviates from the image's overall mean error. A single,
+    uniformly-compressed photograph produces a spatially uniform error map (low deviation); a region
+    that was compressed independently before being composited in (a spliced patch) typically
+    attenuates differently under resave, producing a local outlier. Empirically calibrated on this
+    project's own controlled fixtures: a normal single-generation photo and a globally,
+    uniformly-recompressed copy of it both produce a deviation ratio of roughly 0.09-0.15; a photo
+    with a genuinely spliced, independently-precompressed patch produces roughly 0.87 -- a clean,
+    large separation on these fixtures. This is the strongest, most discriminative indicator this
+    phase can genuinely compute.
+  - **Per-cell noise/texture-consistency indicator**: the coefficient of variation of per-cell
+    Laplacian-variance texture estimates across an 8x8 grid (the same classical texture estimator
+    `baseline_evidence_quality` already uses whole-image, applied per-cell here). A photo with
+    uniform texture throughout has a low coefficient; one containing a region with a distinctly
+    different noise character (e.g. a denoised/smoothed patch pasted into a noisier photo) has a
+    higher one. A second, independent, corroborating signal -- also empirically separates the same
+    fixtures (~0.09-0.14 normal/recompressed vs. ~0.27 spliced).
+  - **JPEG quantization-table descriptive indicator**: purely diagnostic (mean quantization step for
+    luminance/chrominance, their ratio) -- does NOT attempt to reverse-engineer a "JPEG quality"
+    percentage or detect double-compression from table shape (that needs a much larger reference
+    corpus this project does not have). Its only real contribution is flagging the unusual case of a
+    JPEG-format image with no quantization table at all.
+  - **EXIF metadata-anomaly indicators** (`app/imaging/metadata_forensics.py`): an editing-software
+    name marker in the EXIF `Software` tag (a small, named list -- Photoshop, GIMP, Lightroom, etc.),
+    and a logically inconsistent timestamp pair (the "last modified" timestamp predates the
+    "originally created" timestamp). **Missing EXIF alone NEVER contributes to the concern score** --
+    most legitimate upload pipelines (WhatsApp, browser re-uploads, screenshots, many e-commerce
+    upload widgets) strip EXIF entirely from perfectly legitimate photos.
+- **Blending and thresholds, deliberately calibrated so no single weak indicator can reach the
+  strongest status alone.** The four indicator groups are combined into one concern score in [0, 1]
+  via a documented, non-validated weighted sum (`app/config.py`: ELA 0.5, noise 0.3, quantization
+  0.1, metadata 0.1). Two thresholds (`review`=0.30, `manipulation`=0.55) map the score to
+  `NO_INTEGRITY_CONCERN` / `INTEGRITY_REVIEW` / `MANIPULATION_INDICATORS`. Because no single
+  indicator's own weight reaches the manipulation threshold alone, `MANIPULATION_INDICATORS` can only
+  be reached by multiple corroborating indicators together -- verified explicitly in
+  `test_single_weak_indicator_alone_cannot_reach_manipulation_indicators`. `INSUFFICIENT_EVIDENCE` is
+  returned for images below a minimum size (64px per side) the grid-based indicators need to compute
+  a reliable per-region comparison, rather than a degenerate/unreliable number.
+- **Optional Layer 2, following the exact pattern Phase 2C established.**
+  `DigitalIntegrityModelAnalyzer` (an `ABC` with `is_available()`/`analyze()`) is the pluggable
+  interface for a future local, pretrained manipulation-detection model; `NullModelAnalyzer` (always
+  unavailable) is the only implementation shipped. **No ML framework or pretrained model dependency
+  was added this phase** -- this project's dependencies remain Pillow + numpy only (see
+  `requirements.txt`); a real model was judged not practical to add cleanly without a heavy download,
+  a paid API, or a credential-handling surface this phase's brief explicitly said to avoid. Disabling
+  Layer 2 changes nothing about Layer 1's behavior (verified via
+  `test_unavailable_model_analyzer_is_never_called`).
+- **No schema changes this phase** -- `digital_evidence_integrity` uses the existing
+  `AnalysisResult` table exactly like every other signal; only new Python modules were needed.
+- **Validation status: engineering baseline, not yet validated.** Every threshold and weight is
+  derived only from this project's own small, controlled, synthetic test fixtures (see
+  `tests/unit/test_forensic_features.py` and `tests/unit/test_digital_evidence_integrity_signal.py`)
+  -- never from a real manipulated-evidence dataset, which does not exist for this project. No
+  precision/recall/accuracy figure is reported anywhere for this signal.
+- **Known limitations** (full list in `RISK_REGISTER.md`'s "Digital Evidence Integrity Signal"
+  section): cannot detect a cleanly, wholly AI-generated image that was never independently
+  compressed/composited (there is no local splice seam for ELA/noise-consistency to find -- this
+  baseline detects *local inconsistency*, not *generation*); prone to false positives on flat-color,
+  hard-edge synthetic images (screenshots, simple vector-style graphics) that lack natural
+  photographic noise -- this project's own perceptual-hash/product-feature test fixtures (flat
+  shapes on flat backgrounds) trigger `MANIPULATION_INDICATORS` under this signal for exactly this
+  reason, which is why this signal's own tests use a separate, deliberately photo-like synthetic
+  fixture (`make_natural_photo_bytes` / `make_spliced_photo_bytes` in `tests/conftest.py`); uniform,
+  whole-image transformations (a single global recompression, resize, or filter) are deliberately
+  NOT flagged, by design, since they are not evidence of local editing; JPEG-specific (ELA and
+  quantization indicators degrade for PNG/WEBP source images, which have no JPEG quantization
+  structure to compare against); adversarial editing aware of these specific techniques could likely
+  evade them.
+- **Tests:** 174 backend tests pass (131 from Phase 1/2A/2B/2C, unchanged in behavior, + 43 new
+  covering metadata-indicator extraction, forensic-feature computation on controlled
+  normal/recompressed/spliced fixtures, signal-level status classification, the optional-analyzer
+  interface via a stub, and end-to-end service/API scenarios). 7 frontend tests pass.
+- **Verified manually end-to-end**, live: a normal photograph (`NO_INTEGRITY_CONCERN`, concern score
+  0.0), a uniformly recompressed copy of it (still `NO_INTEGRITY_CONCERN` -- ordinary recompression
+  alone is never flagged as manipulation), a controlled spliced-patch fixture
+  (`MANIPULATION_INDICATORS`, concern score 0.68), and an undersized image
+  (`INSUFFICIENT_EVIDENCE`, value `null`) -- all via curl against a live server -- plus a full browser
+  UI run screenshotted showing all five signal cards together.
+- **What's still NOT built:** risk aggregation, LOW/MEDIUM/HIGH tiering, the ₹ financial model, the
+  synthetic dataset + held-out split, the evaluation harness, authentication/multi-tenancy,
+  embeddings, pgvector, any real Layer-2 semantic-analyzer implementation for claim/evidence
+  consistency, and any real pretrained model for digital evidence integrity. See `TODO.md`.
+
 The original audit content follows unchanged, as the historical record of the pre-Phase-1 state.
 
 ---

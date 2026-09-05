@@ -101,6 +101,85 @@ class Settings(BaseSettings):
     claim_consistency_semantic_analysis_enabled: bool = False
     claim_consistency_model_version: str = "claim-evidence-consistency-v1"
 
+    # Digital Evidence Integrity signal settings -- Phase 2D, "Signal 1" from
+    # ARCHITECTURE.md. This is a forensic-indicator ensemble (ELA local
+    # anomaly + per-cell noise consistency + JPEG quantization descriptors +
+    # EXIF metadata anomalies), NOT a generic AI-image classifier and NOT a
+    # fraud detector -- see app/signals/digital_evidence_integrity.py.
+    #
+    # Images below this size are too small for the grid-based forensic
+    # indicators (ELA, noise consistency) to compute a meaningful per-cell
+    # comparison -- the signal reports INSUFFICIENT_EVIDENCE rather than a
+    # degenerate/unreliable number.
+    digital_integrity_min_dimension_px: int = 64
+    digital_integrity_grid_size: int = 8
+    digital_integrity_ela_quality: int = 90
+
+    # The four reference constants below normalize each raw indicator into a
+    # [0, 1] "concern contribution" and are a DOCUMENTED ENGINEERING BASELINE,
+    # empirically derived only from this project's own controlled synthetic
+    # fixtures (see tests/unit/test_forensic_features.py and
+    # tests/unit/test_digital_evidence_integrity_signal.py) -- NOT validated
+    # against any real manipulated-evidence dataset, which does not exist for
+    # this project. Empirically, on this project's fixtures: a normal,
+    # single-generation photo and a uniformly (globally) recompressed copy of
+    # it both produce an ELA max-deviation-ratio of roughly 0.09-0.15 and a
+    # noise coefficient-of-variation of roughly 0.09-0.14 -- i.e. ordinary
+    # recompression alone does NOT trigger these indicators, by design. A
+    # photo with a genuinely spliced, independently-precompressed patch
+    # produces an ELA ratio of roughly 0.87 and a noise coefficient of
+    # roughly 0.27 on the same fixtures. The low/high pairs below sit around
+    # those observed clusters, deliberately requiring the ratio to clear the
+    # "normal recompression" band before contributing any concern score.
+    digital_integrity_ela_ratio_low: float = 0.20
+    digital_integrity_ela_ratio_high: float = 0.50
+    digital_integrity_noise_cv_low: float = 0.15
+    digital_integrity_noise_cv_high: float = 0.35
+
+    # Weighted-sum blend of the four indicator groups into one concern score
+    # in [0, 1]. ELA and noise-consistency are the only two indicators this
+    # phase can genuinely compute from pixels with any discriminative power
+    # (see the module docstrings), so they carry most of the weight;
+    # quantization is purely descriptive (see forensic_features.py) and
+    # metadata is, per the task brief, a weak supporting signal only --
+    # missing EXIF must never alone indicate manipulation, so it contributes
+    # nothing, and only a detected editing-software marker or a logically
+    # inconsistent timestamp pair contributes its small share. These weights
+    # are a documented engineering baseline, not a calibrated/validated
+    # model, and are deliberately not exposed via any API response (see
+    # RISK_REGISTER.md SEC-1 on never exposing scoring internals).
+    digital_integrity_ela_weight: float = 0.5
+    digital_integrity_noise_weight: float = 0.3
+    digital_integrity_quantization_weight: float = 0.1
+    digital_integrity_metadata_weight: float = 0.1
+
+    # Two-threshold mapping of the blended concern score to a status: below
+    # `review` is NO_INTEGRITY_CONCERN, between `review` and `manipulation`
+    # is INTEGRITY_REVIEW, at/above `manipulation` is MANIPULATION_INDICATORS.
+    # Chosen so that a single weak indicator alone (contributing at most its
+    # own weight) cannot reach MANIPULATION_INDICATORS -- only a combination
+    # of multiple corroborating indicators can, consistent with the task
+    # brief's instruction that weak indicators may only ever contribute to a
+    # review state, never stand alone as "proof."
+    digital_integrity_review_threshold: float = 0.30
+    digital_integrity_manipulation_threshold: float = 0.55
+
+    # Layer 2 (an optional pretrained/local manipulation-detection model) is
+    # OFF by default and stays off unless a real analyzer is registered in
+    # code. This project's dependencies (Pillow + numpy only -- see
+    # requirements.txt) do not include any ML framework or pretrained model,
+    # and adding one (torch, onnxruntime, a model download) was judged not
+    # practical within this phase's scope per the task brief's own
+    # instruction not to add heavy dependencies or paid APIs. See
+    # PROJECT_STATE.md "Model status" for the full rationale.
+    digital_integrity_model_analysis_enabled: bool = False
+    digital_integrity_model_version: str = "digital-integrity-v1"
+    # Inert while no analyzer is registered (NullModelAnalyzer is always
+    # unavailable). If a real Layer 2 analyzer is ever added, this weight
+    # should be balanced against the four Layer 1 weights above so the total
+    # blend still sums to roughly 1.0 -- not simply added on top unchecked.
+    digital_integrity_model_weight: float = 0.2
+
     cors_origins: tuple[str, ...] = ("http://localhost:5173", "http://127.0.0.1:5173")
 
 

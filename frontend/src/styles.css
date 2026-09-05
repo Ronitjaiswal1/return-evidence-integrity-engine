@@ -234,13 +234,16 @@ button:disabled {
 .status-sku_review,
 .status-sku_mismatch,
 .status-claim_review,
-.status-claim_evidence_mismatch {
+.status-claim_evidence_mismatch,
+.status-integrity_review,
+.status-manipulation_indicators {
   background: var(--color-warn-bg);
   border: 1px solid var(--color-warn-border);
 }
 
 .status-sku_match,
-.status-claim_consistent {
+.status-claim_consistent,
+.status-no_integrity_concern {
   background: #e4f6ea;
 }
 
