@@ -1,51 +1,81 @@
-import type { AnalysisResult } from "../types";
+import type { AnalysisReport, AnalysisResult } from "../types";
 
-interface Props {
-  result: AnalysisResult;
+// Friendly display names -- kept intentionally separate from signal_name
+// (the stable machine-readable identifier the backend/tests key off of) so
+// this mapping can grow without touching backend contracts.
+const SIGNAL_LABELS: Record<string, string> = {
+  baseline_evidence_quality: "Evidence quality",
+  evidence_reuse: "Evidence reuse",
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  BASELINE_ONLY: "PASS",
+  INSUFFICIENT_EVIDENCE: "INSUFFICIENT DATA",
+  ERROR: "CHECK FAILED",
+  NO_PRIOR_MATCH: "NO PRIOR MATCH",
+  POSSIBLE_REUSE: "POSSIBLE REUSE",
+  HIGH_SIMILARITY_REUSE: "HIGH SIMILARITY REUSE",
+};
+
+const VALUE_LABELS: Record<string, string> = {
+  baseline_evidence_quality: "Quality score",
+  evidence_reuse: "Similarity score",
+};
+
+function friendlyLabel(signalName: string): string {
+  return SIGNAL_LABELS[signalName] ?? signalName;
 }
 
-export default function AnalysisResultView({ result }: Props) {
-  const hasScore = result.signal_status === "BASELINE_ONLY" && result.signal_value !== null;
+function friendlyStatus(status: string): string {
+  return STATUS_LABELS[status] ?? status;
+}
 
+interface Props {
+  report: AnalysisReport;
+}
+
+export default function AnalysisResultView({ report }: Props) {
   return (
     <div className="analysis-result" data-testid="analysis-result">
+      <h4>Evidence Integrity Signals</h4>
       <div className="analysis-banner">
-        <strong>Current baseline signal only.</strong> This is the one evidence-quality check
-        implemented so far. Manipulation detection, evidence-reuse detection, product/SKU
-        consistency, and claim/evidence consistency (see ARCHITECTURE.md) are{" "}
-        <strong>future signals, not yet implemented</strong> -- this result is not a fraud
-        determination.
+        These are individual evidence-integrity signals shown separately. Neither signal, alone or
+        combined, is a fraud determination, and there is no combined risk score yet -- a future
+        risk aggregator will combine multiple signals into an overall assessment (see
+        ARCHITECTURE.md). A flagged signal means <strong>this requires a closer look</strong>, not
+        that the customer has done anything wrong.
       </div>
-      <dl className="analysis-fields">
-        <div>
-          <dt>Signal</dt>
-          <dd>{result.signal_name}</dd>
-        </div>
-        <div>
-          <dt>Status</dt>
-          <dd className={`signal-status status-${result.signal_status.toLowerCase()}`}>
-            {result.signal_status}
-          </dd>
-        </div>
-        <div>
-          <dt>Value</dt>
-          <dd data-testid="signal-value">
-            {hasScore ? result.signal_value!.toFixed(2) : "n/a -- insufficient data for a real score"}
-          </dd>
-        </div>
-        <div className="analysis-explanation">
-          <dt>Explanation</dt>
-          <dd>{result.explanation}</dd>
-        </div>
-        <div>
-          <dt>Analyzed at</dt>
-          <dd>{new Date(result.analysis_timestamp).toLocaleString()}</dd>
-        </div>
-        <div>
-          <dt>Model version</dt>
-          <dd>{result.model_version}</dd>
-        </div>
-      </dl>
+      <ul className="signal-list">
+        {report.signals.map((signal) => (
+          <SignalCard key={signal.id} signal={signal} />
+        ))}
+      </ul>
     </div>
+  );
+}
+
+function SignalCard({ signal }: { signal: AnalysisResult }) {
+  const hasValue = signal.signal_value !== null;
+  return (
+    <li className="signal-card" data-testid={`signal-card-${signal.signal_name}`}>
+      <div className="signal-card-header">
+        <span className="signal-card-name">{friendlyLabel(signal.signal_name)}</span>
+        <span className={`signal-status status-${signal.signal_status.toLowerCase()}`}>
+          {friendlyStatus(signal.signal_status)}
+        </span>
+      </div>
+      {hasValue && (
+        <p className="signal-card-value" data-testid={`signal-value-${signal.signal_name}`}>
+          {VALUE_LABELS[signal.signal_name] ?? "Value"}: {signal.signal_value!.toFixed(2)}
+        </p>
+      )}
+      <p className="signal-card-explanation">
+        <strong>Explanation: </strong>
+        {signal.explanation}
+      </p>
+      <p className="signal-card-meta">
+        {new Date(signal.analysis_timestamp).toLocaleString()} &middot; {signal.model_version}
+      </p>
+    </li>
   );
 }

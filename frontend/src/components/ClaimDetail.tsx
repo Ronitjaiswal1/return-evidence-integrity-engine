@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, api } from "../api/client";
-import type { AnalysisResult, ClaimDetail as ClaimDetailType } from "../types";
+import type { AnalysisReport, ClaimDetail as ClaimDetailType } from "../types";
 import AnalysisResultView from "./AnalysisResultView";
 import ErrorBanner from "./ErrorBanner";
 import EvidenceUpload from "./EvidenceUpload";
@@ -14,7 +14,7 @@ interface Props {
 type AnalysisState =
   | { phase: "idle" }
   | { phase: "loading" }
-  | { phase: "done"; result: AnalysisResult }
+  | { phase: "done"; report: AnalysisReport }
   | { phase: "error"; message: string };
 
 export default function ClaimDetail({ claimId, onBack }: Props) {
@@ -31,8 +31,8 @@ export default function ClaimDetail({ claimId, onBack }: Props) {
         detail.evidence.forEach((evidence) => {
           api
             .getAnalysis(claimId, evidence.id)
-            .then((result) => {
-              setAnalysisByEvidence((prev) => ({ ...prev, [evidence.id]: { phase: "done", result } }));
+            .then((report) => {
+              setAnalysisByEvidence((prev) => ({ ...prev, [evidence.id]: { phase: "done", report } }));
             })
             .catch(() => {
               // No analysis has been run yet for this evidence -- expected, not an error.
@@ -49,8 +49,8 @@ export default function ClaimDetail({ claimId, onBack }: Props) {
   async function handleAnalyze(evidenceId: string) {
     setAnalysisByEvidence((prev) => ({ ...prev, [evidenceId]: { phase: "loading" } }));
     try {
-      const result = await api.runAnalysis(claimId, evidenceId);
-      setAnalysisByEvidence((prev) => ({ ...prev, [evidenceId]: { phase: "done", result } }));
+      const report = await api.runAnalysis(claimId, evidenceId);
+      setAnalysisByEvidence((prev) => ({ ...prev, [evidenceId]: { phase: "done", report } }));
     } catch (err) {
       setAnalysisByEvidence((prev) => ({
         ...prev,
@@ -130,10 +130,10 @@ function AnalysisPanel({ state }: { state?: AnalysisState }) {
     return null;
   }
   if (state.phase === "loading") {
-    return <LoadingSpinner label="Running baseline analysis..." />;
+    return <LoadingSpinner label="Running evidence-integrity signals..." />;
   }
   if (state.phase === "error") {
     return <ErrorBanner message={state.message} />;
   }
-  return <AnalysisResultView result={state.result} />;
+  return <AnalysisResultView report={state.report} />;
 }

@@ -11,8 +11,9 @@ export default function App() {
       <header className="app-header">
         <h1>Return Evidence Integrity Engine</h1>
         <p className="app-subtitle">
-          Phase 1 — Minimum MVP. One real baseline evidence-quality signal is implemented; the
-          full multi-signal Evidence Integrity Score described in ARCHITECTURE.md is future work.
+          Phase 2A. Two real evidence-integrity signals are implemented (evidence quality and
+          evidence reuse); manipulation detection, SKU consistency, claim/evidence consistency, and
+          the combined Evidence Integrity Score described in ARCHITECTURE.md are future work.
         </p>
       </header>
       <main>

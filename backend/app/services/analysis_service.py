@@ -1,33 +1,77 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.errors import NotFoundError, ValidationError
+from app.imaging.perceptual_hash import compute_phash
 from app.imaging.preprocessing import preprocess_image
 from app.imaging.validation import validate_upload
 from app.logging_config import get_logger
 from app.models.analysis import AnalysisResult
 from app.models.claim import Claim, ClaimStatus
 from app.models.evidence import Evidence
+from app.signals.base import BaseSignal, EvidenceContext, PriorEvidenceRecord
 from app.signals.baseline_quality import BaselineEvidenceQualitySignal
-from app.signals.base import EvidenceContext
+from app.signals.evidence_reuse import EvidenceReuseSignal
 from app.storage.file_storage import read_bytes
 
 logger = get_logger(__name__)
 
+# Ordered registry of implemented signals. This is the one place that knows
+# about all signals; adding Signal 3 (SKU consistency) or Signal 4
+# (claim/evidence consistency) in a later phase means appending a class here
+# -- nothing else in this module, the API layer, or the frontend needs to
+# change shape to support it (see ARCHITECTURE.md Section 4).
+SIGNAL_REGISTRY: list[type[BaseSignal]] = [
+    BaselineEvidenceQualitySignal,
+    EvidenceReuseSignal,
+]
 
-def run_analysis(db: Session, claim: Claim, evidence: Evidence, settings: Settings) -> AnalysisResult:
-    """Run the (currently single) baseline signal against stored evidence and persist the result.
+
+def _fetch_prior_evidence(db: Session, current_evidence_id: str) -> list[PriorEvidenceRecord]:
+    """All previously indexed evidence except the evidence being analyzed now.
+
+    Deliberately system-wide (not scoped to one claim) rather than one
+    merchant tenant -- Phase 1/2A has no merchant/tenant scoping yet (see
+    PROJECT_STATE.md) -- so that reuse across different claims, the
+    fraud-relevant case, is detected, not just reuse within a single claim's
+    own photos. The `matched_same_claim` flag in the signal's raw_signals
+    lets callers distinguish the two cases.
+
+    Only non-sensitive comparison fields are selected -- no filenames, no
+    stored_path, no customer data -- consistent with the "minimum necessary
+    metadata" requirement for this signal.
+    """
+    stmt = select(Evidence).where(
+        Evidence.id != current_evidence_id,
+        Evidence.perceptual_hash.is_not(None),
+    )
+    rows = db.scalars(stmt).all()
+    return [
+        PriorEvidenceRecord(
+            evidence_id=row.id,
+            claim_id=row.claim_id,
+            sha256_hash=row.sha256_hash,
+            perceptual_hash=row.perceptual_hash,
+            created_at=row.uploaded_at,
+        )
+        for row in rows
+    ]
+
+
+def run_analysis(db: Session, claim: Claim, evidence: Evidence, settings: Settings) -> list[AnalysisResult]:
+    """Run every registered signal against stored evidence and persist one
+    AnalysisResult row per signal.
 
     Re-validates/re-decodes the stored file rather than trusting the DB
     metadata blindly -- the file on disk is the source of truth, and this
     guards against the (unlikely but possible) case of a corrupted or
     tampered-with stored file.
     """
-    from pathlib import Path
-
     file_bytes = read_bytes(Path(evidence.stored_path))
     try:
         validated = validate_upload(file_bytes, evidence.mime_type, settings)
@@ -40,52 +84,89 @@ def run_analysis(db: Session, claim: Claim, evidence: Evidence, settings: Settin
 
     preprocessed = preprocess_image(validated.pil_image, settings)
 
+    # The perceptual hash should already be on the Evidence row (computed at
+    # upload time -- see evidence_service.upload_evidence). Recomputing it
+    # here as a fallback only covers a row written before this column
+    # existed; it is never the primary path.
+    own_hash = evidence.perceptual_hash or compute_phash(
+        validated.pil_image, hash_size=settings.reuse_hash_size
+    )
+    prior_evidence = _fetch_prior_evidence(db, evidence.id)
+
     context = EvidenceContext(
         validated_image=validated,
         preprocessed=preprocessed,
         claim_reason_category=str(claim.claim_reason_category.value),
         claim_reason_text=claim.claim_reason_text,
-    )
-
-    signal = BaselineEvidenceQualitySignal(settings)
-    result = signal.analyze(context)
-
-    record = AnalysisResult(
-        claim_id=claim.id,
         evidence_id=evidence.id,
-        signal_name=result.signal_name,
-        signal_value=result.signal_value,
-        signal_status=result.signal_status,
-        explanation=result.explanation,
-        raw_signals=result.raw_signals,
-        model_version=result.model_version,
+        claim_id=claim.id,
+        own_perceptual_hash=own_hash,
+        prior_evidence=tuple(prior_evidence),
     )
-    db.add(record)
+
+    records: list[AnalysisResult] = []
+    for signal_cls in SIGNAL_REGISTRY:
+        signal = signal_cls(settings)
+        result = signal.analyze(context)
+
+        record = AnalysisResult(
+            claim_id=claim.id,
+            evidence_id=evidence.id,
+            signal_name=result.signal_name,
+            signal_value=result.signal_value,
+            signal_status=result.signal_status,
+            explanation=result.explanation,
+            raw_signals=result.raw_signals,
+            model_version=result.model_version,
+        )
+        db.add(record)
+        records.append(record)
+
+        logger.info(
+            "analysis_signal_completed claim_id=%s evidence_id=%s signal_name=%s "
+            "signal_status=%s signal_value=%s",
+            claim.id,
+            evidence.id,
+            record.signal_name,
+            record.signal_status,
+            record.signal_value,
+        )
+
     claim.status = ClaimStatus.ANALYZED
     db.commit()
-    db.refresh(record)
+    for record in records:
+        db.refresh(record)
 
-    logger.info(
-        "analysis_completed claim_id=%s evidence_id=%s signal_name=%s "
-        "signal_status=%s signal_value=%s",
-        claim.id,
-        evidence.id,
-        record.signal_name,
-        record.signal_status,
-        record.signal_value,
-    )
-    return record
+    return records
 
 
-def get_latest_analysis(db: Session, claim_id: str, evidence_id: str) -> AnalysisResult:
+def get_latest_analysis_report(db: Session, claim_id: str, evidence_id: str) -> list[AnalysisResult]:
+    """Latest AnalysisResult row per signal_name for this evidence.
+
+    Phase 1 had exactly one signal, so "the latest row" and "the latest
+    report" were the same query. With multiple signals persisted as separate
+    rows (see AnalysisResult), "latest" means the most recent row per
+    signal_name -- computed in Python rather than SQL for simplicity at this
+    data volume; revisit with a proper grouped query if that ever matters.
+    """
     stmt = (
         select(AnalysisResult)
         .where(AnalysisResult.claim_id == claim_id, AnalysisResult.evidence_id == evidence_id)
         .order_by(AnalysisResult.analysis_timestamp.desc())
     )
-    record = db.scalars(stmt).first()
-    if record is None:
+    rows = db.scalars(stmt).all()
+    if not rows:
         raise NotFoundError(
             f"No analysis has been run yet for evidence '{evidence_id}' on claim '{claim_id}'."
         )
-    return record
+
+    latest_by_signal: dict[str, AnalysisResult] = {}
+    for row in rows:  # already newest-first
+        latest_by_signal.setdefault(row.signal_name, row)
+
+    # Stable, deterministic ordering matching the signal registry, rather
+    # than whatever order dict insertion happened to produce.
+    order = {cls.name: i for i, cls in enumerate(SIGNAL_REGISTRY)}
+    return sorted(
+        latest_by_signal.values(), key=lambda r: order.get(r.signal_name, len(SIGNAL_REGISTRY))
+    )

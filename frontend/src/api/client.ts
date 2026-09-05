@@ -1,4 +1,4 @@
-import type { AnalysisResult, Claim, ClaimDetail, ClaimReasonCategory, Evidence } from "../types";
+import type { AnalysisReport, Claim, ClaimDetail, ClaimReasonCategory, Evidence } from "../types";
 
 const API_BASE_URL: string =
   (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE_URL ??
@@ -75,10 +75,10 @@ export const api = {
     `${API_BASE_URL}/api/claims/${claimId}/evidence/${evidenceId}/file`,
 
   runAnalysis: (claimId: string, evidenceId: string) =>
-    request<AnalysisResult>(`/api/claims/${claimId}/evidence/${evidenceId}/analysis`, {
+    request<AnalysisReport>(`/api/claims/${claimId}/evidence/${evidenceId}/analysis`, {
       method: "POST",
     }),
 
   getAnalysis: (claimId: string, evidenceId: string) =>
-    request<AnalysisResult>(`/api/claims/${claimId}/evidence/${evidenceId}/analysis`),
+    request<AnalysisReport>(`/api/claims/${claimId}/evidence/${evidenceId}/analysis`),
 };

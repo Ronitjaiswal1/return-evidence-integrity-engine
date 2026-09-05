@@ -44,6 +44,27 @@ class Settings(BaseSettings):
 
     baseline_model_version: str = "baseline-evidence-quality-v1.0.0"
 
+    # Evidence-reuse (pHash) signal settings -- Phase 2A. hash_size=8 gives a
+    # 64-bit perceptual hash (see app.imaging.perceptual_hash.compute_phash).
+    #
+    # The two distance thresholds below are a DOCUMENTED ENGINEERING BASELINE,
+    # not a value calibrated against any labeled fraud dataset -- none exists
+    # for this project (ARCHITECTURE.md Section 11). They follow the general
+    # convention in perceptual-hashing literature/tooling for a 64-bit pHash:
+    # a handful of differing bits (roughly <=5) after resize/recompression of
+    # the *same* image is common, while unrelated images typically differ in
+    # roughly 20-32 of the 64 bits (near the ~32-bit "random chance" midpoint
+    # for an 8x8 DCT hash). A threshold around 12 bits leaves a wide, cautious
+    # margin between "same image, mildly altered" and "different image" while
+    # erring toward flagging borderline cases for human review rather than
+    # silently clearing them. These numbers WILL need revisiting once real
+    # evaluation data exists (see IMPLEMENTATION_PLAN.md Step 11) -- do not
+    # cite them as validated fraud-detection thresholds.
+    reuse_hash_size: int = 8
+    reuse_high_similarity_max_distance: int = 5
+    reuse_possible_reuse_max_distance: int = 12
+    reuse_model_version: str = "reuse-phash-v1"
+
     cors_origins: tuple[str, ...] = ("http://localhost:5173", "http://127.0.0.1:5173")
 
 

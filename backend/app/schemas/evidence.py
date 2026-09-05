@@ -18,4 +18,5 @@ class EvidenceRead(BaseModel):
     height: int
     image_format: str
     exif_present: bool
+    perceptual_hash: str | None
     uploaded_at: datetime

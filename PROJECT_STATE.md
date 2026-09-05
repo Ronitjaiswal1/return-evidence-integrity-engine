@@ -37,6 +37,65 @@ implemented on top of it. Current status, in brief:
   split, the evaluation harness, authentication/multi-tenancy, and Postgres/pgvector. See `TODO.md`
   for the itemized list and `IMPLEMENTATION_PLAN.md` for the Phase 2 order.
 
+## Phase 2A update — Evidence Reuse Signal
+
+Second real signal implemented: `evidence_reuse`, a perceptual-hash (pHash) baseline. Current state:
+
+- **What it does:** for each analyzed evidence image, computes a 64-bit perceptual hash (numpy-only
+  2D DCT-II, `app/imaging/perceptual_hash.py`) and compares it (via Hamming distance) against every
+  previously uploaded evidence image system-wide (excluding itself), returning one of
+  `NO_PRIOR_MATCH` / `POSSIBLE_REUSE` / `HIGH_SIMILARITY_REUSE`. A byte-identical (SHA-256 match)
+  file is always `HIGH_SIMILARITY_REUSE`. Every result is phrased as "requires verification," never
+  as a fraud claim — see `app/signals/evidence_reuse.py`'s module docstring and the explanation text
+  it generates.
+- **What it explicitly does not do:** it does not detect AI generation/manipulation, does not check
+  SKU or claim consistency, and does not produce any combined score, tier, or recommended action.
+  It also does not use embeddings or a vector database — that's an explicitly deferred upgrade (see
+  `IMPLEMENTATION_PLAN.md` Step 4 and `TODO.md`).
+- **Persistence:** the "reuse index" is one new column, `Evidence.perceptual_hash`, computed and
+  stored once at upload time (not a new table) — the minimum change consistent with "reuse the
+  current persistence architecture." Comparison candidates are fetched by the service layer
+  (`app/services/analysis_service._fetch_prior_evidence`) as plain, non-sensitive data
+  (`evidence_id`, `claim_id`, `sha256_hash`, `perceptual_hash`, `created_at`) and handed to the
+  signal — the signal itself never touches the database or the frontend.
+- **A genuine blocking contradiction, resolved:** Phase 1's `AnalysisResult.signal_status` was bound
+  to one closed Python enum (`SignalStatus`), implicitly assuming every future signal would share
+  one status vocabulary. The reuse signal's statuses (`NO_PRIOR_MATCH`/`POSSIBLE_REUSE`/
+  `HIGH_SIMILARITY_REUSE`) have nothing to do with the baseline signal's
+  (`BASELINE_ONLY`/`INSUFFICIENT_EVIDENCE`). Rather than force a meaningless shared superset enum,
+  `AnalysisResult.signal_status` (DB column), `SignalResult.signal_status` (signal contract), and
+  `AnalysisRead.signal_status` (API schema) were all widened from a bound enum to a plain string;
+  each signal module still defines and documents its own closed enum (`SignalStatus` for baseline,
+  `ReuseStatus` for reuse). This is a type-widening, not a behavior change — every existing Phase 1
+  status value and every existing string comparison in tests/frontend is unaffected. Documented in
+  `app/models/analysis.py`'s `SignalStatus` docstring.
+- **API shape change (the one made, deliberately, this phase):** `POST`/`GET
+  .../analysis` now return `AnalysisReport {claim_id, evidence_id, signals: AnalysisRead[]}` instead
+  of a single `AnalysisRead` object, since there are now two signals to return. Each individual
+  signal object's fields are byte-for-byte unchanged from Phase 1's shape.
+- **Thresholds are an engineering baseline, not validated science:** `reuse_high_similarity_max_distance`
+  (5 bits) and `reuse_possible_reuse_max_distance` (12 bits), out of 64 total bits, are picked from
+  general pHash-literature convention and documented as such in `app/config.py`. They have **not**
+  been tuned or validated against any labeled fraud dataset — none exists for this project. Test
+  fixtures used to validate the *mechanism* (identical/resized/recompressed/different images) are
+  software test fixtures only, not fraud-labeled data and not a claim of measured accuracy.
+- **Tests:** 62 backend tests pass (42 from Phase 1, unchanged in behavior, + 20 new: perceptual-hash
+  hashing properties, reuse-signal similarity logic including self-match exclusion and best-match
+  selection among multiple candidates, service-level first/second/unrelated scenarios, and API-level
+  duplicate/near-duplicate/unrelated end-to-end scenarios). 6 frontend tests pass (updated for the
+  multi-signal report shape, plus explicit assertions that no accusatory/fraud-claim language
+  appears in the rendered result).
+- **Verified manually end-to-end**, live, via curl: a first upload (`NO_PRIOR_MATCH`, no score
+  fabricated), a JPEG-recompressed near-duplicate uploaded on a different claim
+  (`HIGH_SIMILARITY_REUSE`, hash distance 0/64, correctly cites the original claim), a
+  byte-identical duplicate (`HIGH_SIMILARITY_REUSE`, `sha256_exact_match: true`), and a genuinely
+  unrelated image (`NO_PRIOR_MATCH`, with a real computed 53% similarity reported rather than a
+  fabricated one). Full UI flow also verified in a real headless-browser run showing both signal
+  cards rendered together.
+- **What's still NOT built:** Signals 3-4, risk aggregation, LOW/MEDIUM/HIGH tiering, the ₹
+  financial model, the synthetic dataset + held-out split, the evaluation harness,
+  authentication/multi-tenancy, embeddings, and pgvector. See `TODO.md`.
+
 The original audit content follows unchanged, as the historical record of the pre-Phase-1 state.
 
 ---

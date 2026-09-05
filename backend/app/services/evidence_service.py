@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.errors import NotFoundError
+from app.imaging.perceptual_hash import compute_phash
 from app.imaging.validation import sanitize_original_filename, validate_upload
 from app.logging_config import get_logger
 from app.models.claim import Claim, ClaimStatus
@@ -31,6 +32,13 @@ def upload_evidence(
     """
     validated = validate_upload(file_bytes, declared_content_type, settings)
 
+    # Computed once, here, at upload time -- this is what populates the
+    # evidence-reuse similarity index (see app.signals.evidence_reuse and
+    # app.models.evidence.Evidence.perceptual_hash) for every future upload
+    # to compare against, regardless of whether/when analysis is ever run on
+    # this particular evidence.
+    perceptual_hash = compute_phash(validated.pil_image, hash_size=settings.reuse_hash_size)
+
     evidence = Evidence(
         claim_id=claim.id,
         original_filename=sanitize_original_filename(original_filename),
@@ -42,6 +50,7 @@ def upload_evidence(
         height=validated.height,
         image_format=validated.image_format,
         exif_present=validated.exif_present,
+        perceptual_hash=perceptual_hash,
     )
     db.add(evidence)
     db.flush()  # assigns evidence.id without committing yet

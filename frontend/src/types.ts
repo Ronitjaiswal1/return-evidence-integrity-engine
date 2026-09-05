@@ -7,7 +7,20 @@ export type ClaimReasonCategory =
   | "DEFECTIVE"
   | "OTHER";
 
-export type SignalStatus = "BASELINE_ONLY" | "INSUFFICIENT_EVIDENCE" | "ERROR";
+// Each signal defines its own status vocabulary (see the backend's
+// app.models.analysis.SignalStatus docstring for why this isn't one shared
+// closed enum) -- this union covers every status any implemented signal can
+// currently produce, across all signals.
+export type SignalStatus =
+  // baseline_evidence_quality
+  | "BASELINE_ONLY"
+  | "INSUFFICIENT_EVIDENCE"
+  // evidence_reuse
+  | "NO_PRIOR_MATCH"
+  | "POSSIBLE_REUSE"
+  | "HIGH_SIMILARITY_REUSE"
+  // shared by any signal
+  | "ERROR";
 
 export interface Claim {
   id: string;
@@ -29,6 +42,7 @@ export interface Evidence {
   height: number;
   image_format: string;
   exif_present: boolean;
+  perceptual_hash: string | null;
   uploaded_at: string;
 }
 
@@ -47,4 +61,15 @@ export interface AnalysisResult {
   raw_signals: Record<string, unknown>;
   analysis_timestamp: string;
   model_version: string;
+}
+
+// One evidence-integrity report: every signal that has run against this
+// evidence, latest result per signal. Phase 1 had exactly one signal and
+// returned it directly; Phase 2A adds evidence_reuse, so the API now
+// returns this wrapper. This is NOT a combined risk score -- there is no
+// aggregator yet (see ARCHITECTURE.md); each signal stands on its own.
+export interface AnalysisReport {
+  claim_id: string;
+  evidence_id: string;
+  signals: AnalysisResult[];
 }

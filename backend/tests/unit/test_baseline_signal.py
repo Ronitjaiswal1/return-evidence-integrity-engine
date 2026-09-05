@@ -17,6 +17,8 @@ def _context(settings: Settings, data: bytes) -> EvidenceContext:
         preprocessed=preprocessed,
         claim_reason_category="DAMAGED",
         claim_reason_text="test",
+        evidence_id="test-evidence-id",
+        claim_id="test-claim-id",
     )
 
 

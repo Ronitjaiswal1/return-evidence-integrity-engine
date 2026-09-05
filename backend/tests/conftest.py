@@ -4,7 +4,7 @@ from io import BytesIO
 
 import pytest
 from fastapi.testclient import TestClient
-from PIL import Image
+from PIL import Image, ImageDraw
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -81,4 +81,36 @@ def make_image_bytes(
                     pixels[x, y] = (0, 0, 0)
     buf = BytesIO()
     image.save(buf, format=fmt)
+    return buf.getvalue()
+
+
+def make_structured_image(variant: str = "a", size: tuple[int, int] = (640, 480)) -> Image.Image:
+    """A deterministic, geometrically distinctive test image (not a training
+    or fraud-evidence fixture -- a software test fixture only, used to give
+    the perceptual-hash tests real, non-trivial low-frequency structure to
+    distinguish. "a" and "b" are deliberately laid out very differently so
+    unrelated-image tests have a large, reliable Hamming distance."""
+    image = Image.new("RGB", size, color=(250, 250, 250))
+    draw = ImageDraw.Draw(image)
+    w, h = size
+    if variant == "a":
+        draw.rectangle([w * 0.05, h * 0.05, w * 0.45, h * 0.45], fill=(20, 30, 160))
+        draw.ellipse([w * 0.55, h * 0.5, w * 0.95, h * 0.9], fill=(200, 30, 30))
+    else:
+        draw.polygon(
+            [(w * 0.5, h * 0.05), (w * 0.9, h * 0.6), (w * 0.1, h * 0.6)],
+            fill=(20, 140, 40),
+        )
+        draw.rectangle([w * 0.6, h * 0.65, w * 0.95, h * 0.95], fill=(140, 20, 140))
+    return image
+
+
+def make_structured_image_bytes(
+    variant: str = "a",
+    size: tuple[int, int] = (640, 480),
+    fmt: str = "JPEG",
+    quality: int = 90,
+) -> bytes:
+    buf = BytesIO()
+    make_structured_image(variant, size).save(buf, format=fmt, quality=quality)
     return buf.getvalue()

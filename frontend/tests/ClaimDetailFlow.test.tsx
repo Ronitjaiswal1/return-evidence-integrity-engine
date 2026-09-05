@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ClaimDetail from "../src/components/ClaimDetail";
-import type { AnalysisResult, ClaimDetail as ClaimDetailType, Evidence } from "../src/types";
+import type { AnalysisReport, AnalysisResult, ClaimDetail as ClaimDetailType, Evidence } from "../src/types";
 
 const claim: ClaimDetailType = {
   id: "claim-1",
@@ -25,10 +25,11 @@ const evidence: Evidence = {
   height: 600,
   image_format: "JPEG",
   exif_present: false,
+  perceptual_hash: "0123456789abcdef",
   uploaded_at: new Date().toISOString(),
 };
 
-const analysisResult: AnalysisResult = {
+const baselineSignal: AnalysisResult = {
   id: "an-1",
   claim_id: "claim-1",
   evidence_id: "ev-1",
@@ -39,6 +40,33 @@ const analysisResult: AnalysisResult = {
   raw_signals: {},
   analysis_timestamp: new Date().toISOString(),
   model_version: "baseline-evidence-quality-v1.0.0",
+};
+
+const reuseSignal: AnalysisResult = {
+  id: "an-2",
+  claim_id: "claim-1",
+  evidence_id: "ev-1",
+  signal_name: "evidence_reuse",
+  signal_value: 0.94,
+  signal_status: "POSSIBLE_REUSE",
+  explanation:
+    "This evidence is similar to evidence previously submitted on a different return claim " +
+    "(claim claim-99). This MAY indicate reuse and requires verification, but similarity alone " +
+    "does not establish wrongdoing.",
+  raw_signals: {
+    matched_evidence_id: "ev-99",
+    matched_claim_id: "claim-99",
+    hamming_distance: 3,
+    similarity: 0.94,
+  },
+  analysis_timestamp: new Date().toISOString(),
+  model_version: "reuse-phash-v1",
+};
+
+const analysisReport: AnalysisReport = {
+  claim_id: "claim-1",
+  evidence_id: "ev-1",
+  signals: [baselineSignal, reuseSignal],
 };
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -73,7 +101,7 @@ describe("ClaimDetail upload -> analyze -> result flow", () => {
         jsonResponse({ error: { code: "not_found", message: "none yet" } }, 404),
       )
       // POST analyze
-      .mockResolvedValueOnce(jsonResponse(analysisResult, 201));
+      .mockResolvedValueOnce(jsonResponse(analysisReport, 201));
 
     render(<ClaimDetail claimId="claim-1" onBack={() => {}} />);
 
@@ -89,8 +117,20 @@ describe("ClaimDetail upload -> analyze -> result flow", () => {
     await user.click(screen.getByRole("button", { name: /^analyze$/i }));
 
     await waitFor(() => expect(screen.getByTestId("analysis-result")).toBeInTheDocument());
-    expect(screen.getByTestId("signal-value")).toHaveTextContent("0.73");
-    expect(screen.getByText(/baseline signal only/i)).toBeInTheDocument();
+
+    // Both signals render, each labeled and scored independently.
+    expect(screen.getByTestId("signal-card-baseline_evidence_quality")).toBeInTheDocument();
+    expect(screen.getByTestId("signal-value-baseline_evidence_quality")).toHaveTextContent("0.73");
+    expect(screen.getByTestId("signal-card-evidence_reuse")).toBeInTheDocument();
+    expect(screen.getByTestId("signal-value-evidence_reuse")).toHaveTextContent("0.94");
+    expect(screen.getByText("POSSIBLE REUSE")).toBeInTheDocument();
+
+    // Careful, non-accusatory language: no fraud claim, explicit "not proof" framing.
+    expect(screen.getByText(/evidence integrity signals/i)).toBeInTheDocument();
+    expect(screen.getByText(/is a fraud determination/i)).toBeInTheDocument();
+    expect(screen.getByText(/does not establish wrongdoing/i)).toBeInTheDocument();
+    expect(screen.queryByText(/fraud detected/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/customer.*fraudster/i)).not.toBeInTheDocument();
   });
 
   it("shows an error state when upload fails validation", async () => {

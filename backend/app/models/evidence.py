@@ -34,6 +34,14 @@ class Evidence(Base):
     image_format: Mapped[str] = mapped_column(String(20))
     exif_present: Mapped[bool] = mapped_column(Boolean, default=False)
 
+    # Perceptual hash (pHash), computed once at upload time -- this column IS
+    # the evidence-reuse similarity index (see app.signals.evidence_reuse):
+    # every future upload is compared against the perceptual_hash of every
+    # prior row here. Nullable only as a defensive fallback (e.g. a row
+    # written before this column existed); analysis_service recomputes it on
+    # the fly if it's ever missing.
+    perceptual_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
     claim: Mapped["Claim"] = relationship(back_populates="evidence")  # noqa: F821
