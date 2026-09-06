@@ -4,7 +4,7 @@ A defensive merchant risk system for evaluating return/refund evidence. See `ARC
 the full design, `PROJECT_STATE.md` for the current build status, `IMPLEMENTATION_PLAN.md` for the
 phased build order, and `RISK_REGISTER.md` for tracked risks.
 
-**Current status: Phase 2F.** Five real signals are implemented end-to-end — a baseline
+**Current status: Phase 2G (final red-team and submission hardening complete).** Five real signals are implemented end-to-end — a baseline
 evidence-quality check (sharpness + resolution), a digital evidence integrity check (forensic +
 metadata indicators of possible manipulation), an evidence-reuse (recycling) check
 (perceptual-hash similarity against previously submitted evidence), a product/SKU consistency
@@ -476,7 +476,7 @@ file-based routing actually becomes useful.
 
 ## Running tests
 
-Backend (322 tests: unit + API + evaluation + aggregation + economics):
+Backend (335 tests: unit + API + evaluation + aggregation + economics + red-team):
 
 ```bash
 cd backend
@@ -490,6 +490,58 @@ Frontend (7 tests: component + upload/analyze flow):
 cd frontend
 npm test
 ```
+
+## Demo
+
+Three deterministic scenarios, reproducible against the real running application (not fabricated
+output) -- each uses only the built-in demo catalog (`app/catalog/fixtures.py`), so no external
+image files are needed.
+
+**1. Start the backend** (from `backend/`, with the virtualenv active):
+
+```bash
+uvicorn app.main:app --reload --port 8000
+```
+
+**2. Start the frontend** (from `frontend/`, in a second terminal):
+
+```bash
+npm run dev
+```
+
+Open `http://localhost:5173`.
+
+**3. Create a demo claim** for each scenario below: fill in the claim form's order reference, reason,
+product SKU, and claim value exactly as shown, then upload the evidence photo named and click
+Analyze. "Evidence photo" for each scenario is generated from the same demo catalog image already
+shown in the SKU dropdown/catalog listing (`GET /api/catalog/products`) -- e.g. save the reference
+image for the named SKU from `/api/catalog/products` (or reuse the one from a prior scenario's
+upload) and, for the MEDIUM scenario only, resize it down as noted before uploading.
+
+| Scenario | Reason | Claimed SKU | Claim value | Evidence photo | Expected tier / action |
+|---|---|---|---|---|---|
+| **LOW** | DEFECTIVE | `DEMO-SHOE-001` | ₹2,000 | The catalog's own `DEMO-SHOE-001` reference photo (correct product) | LOW / AUTO APPROVE |
+| **MEDIUM** | DEFECTIVE | `DEMO-BACKPACK-001` | ₹1,800 | The catalog's `DEMO-HEADPHONES-001` reference photo, downscaled to ~280x210px (a different, visually-confusable demo product -- see RISK_REGISTER.md SKU-1) | MEDIUM / MANUAL REVIEW |
+| **HIGH** | WRONG_ITEM | `DEMO-SHOE-001` | ₹5,000 | The catalog's `DEMO-COFFEEMAKER-001` reference photo (a clearly different, unrelated product) | HIGH / HOLD / REQUEST ADDITIONAL EVIDENCE |
+
+**What the merchant should see** after clicking Analyze on each: the five individual signal cards,
+then the Evidence Integrity Score panel above them showing the score, risk tier badge, recommended
+action, potential merchant exposure, and (in the "Merchant Impact" box) estimated avoidable loss,
+review cost, expected net savings, and ROI -- with the fixed "not a fraud determination" banner and
+the "demo assumptions, not measured savings" notice visible on every scenario.
+
+Actual results from running these three scenarios against this build (backend live, real signals,
+real aggregation, real economics -- not hard-coded):
+
+| Scenario | Score | Tier | Action | Exposure | Avoidable loss | Review cost | Net savings | ROI |
+|---|---|---|---|---|---|---|---|---|
+| LOW | 82/100 | LOW | AUTO APPROVE | ₹2,000 | ₹40 | ₹0 | ₹0 | Not available |
+| MEDIUM | 77/100 | MEDIUM | MANUAL REVIEW | ₹1,800 | ₹360 | ₹40 | ₹200 | 500% |
+| HIGH | 54/100 | HIGH | HOLD / REQUEST ADDITIONAL EVIDENCE | ₹5,000 | ₹2,500 | ₹40 | ₹2,385 | 5,963% |
+
+These three combinations are deterministic (same demo-catalog fixtures every time, no dependency on
+upload order or prior claims) and were verified this session both via a direct API smoke test and a
+live headless-browser run of the exact steps above.
 
 ## What this build deliberately does NOT do
 

@@ -603,7 +603,60 @@ deliberately separate from risk calibration (see RISK_REGISTER.md's economics en
 - **What's still NOT built:** a real merchant-calibrated cost/loss-rate dataset, historical
   refund-outcome validation of any parameter, segment-level (per-category or per-merchant) economics,
   production authentication/multi-tenancy, an evaluation dashboard, and any additional ML signal. See
-  `TODO.md` Phase 2G.
+  `TODO.md` Phase 3+.
+
+## Phase 2G update — Final Red-Team & Submission Hardening
+
+No new features, signals, models, or infrastructure added this phase, per its own explicit scope --
+this phase found and fixed genuine issues, added adversarial test coverage, and verified the
+already-complete system, nothing more.
+
+- **System audit:** full repository scan for dead code, duplicate logic, broken imports, secrets,
+  and generated artifacts -- none tracked. Found and fixed two genuine stale-text bugs:
+  `app/signals/baseline_quality.py`'s explanation and `AnalysisResultView.tsx`'s banner both still
+  claimed other signals or the combined score were "not yet implemented," which had been false since
+  Phase 2D/2E-B; the same stale claim was also removed from `evaluation/report.py`'s
+  `LIMITATIONS_STATEMENT`.
+- **Red-team test suite** (`backend/tests/redteam/`, 13 new tests, all empirically verified against
+  the real running code before being written): per-signal adversarial scenarios (mirrored reuse
+  image, legitimate same-claim repeated photo, unusual aspect ratios, a drastic SKU background
+  change, flat-color/screenshot digital-integrity false positives) and the five named aggregator
+  combination cases (isolated strong-weight concern, multiple independent concerns, mostly/entirely
+  insufficient evidence, strong evidence plus one weak anomaly, multiple simultaneous ambiguous hard
+  negatives).
+- **Genuine finding, documented not "fixed" by changing the model:** a true zero-coverage case
+  (every signal unavailable) resolves to HIGH/HOLD, not MEDIUM -- `zero_coverage_score` (50) already
+  falls below `medium_tier_min_score` (55), and the coverage floor only ever promotes a raw LOW tier
+  to MEDIUM. This is arguably the correct conservative outcome (verifying nothing means asking for
+  more evidence), but was previously mis-described in `config.py`'s own comment as "forced to at
+  least MEDIUM" -- corrected, and recorded in RISK_REGISTER.md's AGG-5 entry.
+- **Economics red-team:** confirmed the existing 20 `tests/economics/test_calculator.py` tests
+  already cover every scenario this phase asked for -- no duplication added.
+- **Frozen-holdout integrity re-verified**, unchanged: manifest hash intact, development/holdout
+  disjoint, no duplicate rendered bytes across splits, calibration code still proven to import
+  neither the frozen holdout nor economics figures.
+- **Security review:** upload validation, path-traversal resistance (server-generated storage paths
+  only), generic error responses (no internal path/traceback ever reaches a client), no PII beyond
+  product need, and confirmation that no client input can influence the risk-assessment/economics
+  response. Noted one minor API-hygiene nuance (request schemas don't set `extra="forbid"`, so
+  unknown POST fields are silently ignored rather than rejected -- not exploitable, since service
+  code builds ORM objects from named fields only). The known Phase 2A limitation (evidence-reuse
+  comparison is system-wide, not per-merchant, since no auth/multi-tenancy exists) remains
+  unresolved and remains documented, not silently claimed fixed.
+- **Full live browser UX walkthrough** for all three risk tiers -- clear wording, no stale text, no
+  fraud-claim language, visible assumption disclaimers, clear manual-review/hold language.
+- **Three deterministic demo scenarios**, verified via both an API smoke test and a live
+  headless-browser run (not fabricated): LOW (score 82, AUTO_APPROVE), MEDIUM (score 77,
+  MANUAL_REVIEW), HIGH (score 54, HOLD_REQUEST_ADDITIONAL_EVIDENCE) -- documented in README.md's new
+  "Demo" section, built entirely from the existing demo catalog (no new binary files).
+- **Final evaluation re-run:** development 14/14 and frozen-holdout 9/9 labeled scenario-tier
+  matches (both 100%, unchanged from Phase 2E-B/2F), zero false-auto-approvals, zero
+  false-high-risk cases, manifest INTACT.
+- **Tests:** 335 backend passing (322 from Phase 1-2F, unchanged in behavior, + 13 new). 7 frontend
+  tests passing, `tsc` clean, `vite build` succeeds.
+- **Performance sanity check:** one full local analysis request (upload + all five signals +
+  risk-assessment) measured at ~65ms end-to-end -- no bottleneck, nothing optimized because nothing
+  needed it.
 
 The original audit content follows unchanged, as the historical record of the pre-Phase-1 state.
 

@@ -555,7 +555,7 @@
       "total_cases": 10
     }
   },
-  "generated_at_utc": "2026-09-06T04:06:35.129073+00:00",
+  "generated_at_utc": "2026-09-06T17:58:57.371696+00:00",
   "limitations": [
     "No real-world return-fraud ground truth exists for this project; every case here is synthetic and 'true by construction' (we know what we built it to look like), never 'true because it reflects real customer behavior.'",
     "26 hand-authored scenarios (16 development + 10 frozen holdout) is enough to sanity-check each signal's designed behavior on the cases it was built for, not enough for a statistically powered precision/recall estimate -- every ratio below should be read alongside its N, not in isolation.",

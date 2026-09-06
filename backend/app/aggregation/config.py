@@ -67,8 +67,22 @@ class AggregationConfig:
     coverage_floor_calibration_basis: CalibrationBasis
 
     # The score reported when NO signal produced any usable information at
-    # all (coverage == 0) -- a neutral midpoint, not a guess in either
-    # direction, forced to at least MEDIUM by the coverage floor above.
+    # all (coverage == 0) -- a fixed midpoint, not a guess in either
+    # direction. NOTE (found during Phase 2G red-teaming, deliberately left
+    # as-is rather than adjusted to "improve" the outcome): the coverage
+    # floor above only ever promotes a raw LOW tier up to MEDIUM: it does
+    # NOT apply here, because 50 already falls below medium_tier_min_score
+    # (55) under aggregation-v1's locked thresholds, so a true
+    # zero-coverage case resolves to HIGH / HOLD_REQUEST_ADDITIONAL_EVIDENCE,
+    # not MEDIUM. This is arguably the correct conservative outcome for
+    # "we could verify literally nothing about this evidence" (the action's
+    # own meaning -- ask for more/better evidence -- fits that case), but it
+    # is documented here explicitly so it is never mistaken for the
+    # "guaranteed at least MEDIUM" guarantee that DOES hold for every
+    # partial-coverage case (see min_coverage_for_low_tier above). See
+    # tests/redteam/test_aggregator_redteam.py's Case C tests for both the
+    # partial-coverage (promoted from LOW) and true-zero-coverage (already
+    # HIGH) behaviors, verified separately.
     zero_coverage_score: int
 
     def weight_by_signal(self) -> dict[str, SignalWeight]:

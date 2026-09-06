@@ -303,10 +303,73 @@ phase progresses; don't let it drift from what's actually merged.
       Merchant Impact section)
 - [x] Explicitly did NOT implement: a real merchant-calibrated cost/loss-rate dataset, historical
       refund-outcome validation, segment-level (per-category/per-merchant) economics, production
-      authentication, an advanced evaluation dashboard, or any additional ML signal -- see Phase 2G
-      below
+      authentication, an advanced evaluation dashboard, or any additional ML signal -- see Phase 3+
+      below (Phase 2G, done, was a hardening/red-team pass only, adding no new features)
 
-## Phase 2G (proposed next) — Final Evaluation, Red-Team, Integration QA, Security Review, Demo Hardening — NOT STARTED
+## Phase 2G — Final Red-Team & Submission Hardening — DONE (this commit)
+
+- [x] Full-repository audit for dead code, duplicate logic, debug artifacts, hard-coded results,
+      secrets, and generated junk -- none found tracked; two genuine stale-text bugs found and fixed
+      (`app/signals/baseline_quality.py`'s and `AnalysisResultView.tsx`'s explanation/banner text
+      both still claimed other signals/the combined score "not yet implemented," false since Phase
+      2D/2E-B; `evaluation/report.py`'s `LIMITATIONS_STATEMENT` had the same stale claim, removed)
+- [x] Red-team test suite added (`backend/tests/redteam/`, 13 new tests) covering adversarial
+      scenarios per signal (mirrored reuse image, legitimate same-claim repeat, unusual aspect
+      ratios, a drastic SKU background change, flat-color/screenshot digital-integrity false
+      positives -- all empirically verified against the real running code, not guessed) and the five
+      named aggregator combination cases (isolated strong-weight concern, multiple independent
+      concerns, mostly/entirely insufficient evidence, strong evidence plus one weak anomaly,
+      multiple simultaneous ambiguous hard negatives)
+- [x] Red-team finding on the aggregator (documented, NOT fixed by changing thresholds/weights per
+      this phase's explicit constraint): a true zero-coverage case (every signal unavailable)
+      resolves to HIGH/HOLD, not MEDIUM, because `zero_coverage_score` (50) already falls below
+      `medium_tier_min_score` (55) -- the coverage floor only ever promotes a raw LOW tier to MEDIUM.
+      Arguably the correct conservative outcome ("verify nothing" -> "ask for more evidence"), but
+      previously undocumented; now recorded in `app/aggregation/config.py`'s `zero_coverage_score`
+      comment and RISK_REGISTER.md's AGG-5 entry, with a test asserting it can never become
+      AUTO_APPROVE (the one guarantee that scenario actually needs)
+- [x] Economics red-team: confirmed the existing 20 `tests/economics/test_calculator.py` tests
+      already cover every scenario this phase's brief asked for (LOW/MEDIUM/HIGH, missing/zero/
+      negative/unusually-large claim values, review-required vs. auto-approve savings gating) --
+      no new tests needed, none duplicated
+- [x] Frozen-holdout integrity re-verified: manifest hash unchanged, development/holdout still
+      disjoint, no duplicate rendered evidence bytes across splits, calibration code still proven
+      (by test) to import neither the frozen holdout nor economics figures -- nothing in the frozen
+      data was modified
+- [x] Final security review: upload validation (empty/garbage/oversized/too-small/unsupported-format
+      files, decompression-bomb guard), path-traversal resistance (storage paths are always built
+      server-side from a generated id + allow-listed extension, client filenames are sanitized and
+      never used in a path), generic error responses (no traceback/internal path ever reaches a
+      client, only server logs), no PII fields collected beyond what the product needs, and
+      confirmation that the risk-assessment/economics endpoints accept no client input that could
+      influence their output -- all verified by reading the actual code and by existing/new tests,
+      not assumed. One noted nuance: request schemas don't set `extra="forbid"`, so an unknown field
+      in a POST body is silently ignored rather than rejected with a 422 -- not a security hole
+      (service code builds ORM objects from named fields only, never a raw payload dict), but a minor
+      API-hygiene gap worth knowing about. The known Phase 2A limitation (evidence-reuse comparison
+      is system-wide, not scoped per merchant, since no authentication/multi-tenancy exists yet)
+      remains unresolved and remains documented -- not silently claimed fixed
+- [x] Full live browser UX walkthrough (dashboard -> create claim -> select SKU -> upload -> analyze
+      -> signals -> score -> tier -> action -> merchant impact) for all three tiers -- confirmed clear
+      wording, no stale text, no fraud-claim language, visible assumption disclaimers, and clear
+      manual-review/hold language throughout
+- [x] Three deterministic demo scenarios created and verified against the real running application
+      (API smoke test AND live headless-browser run, not fabricated): LOW (score 82, AUTO_APPROVE),
+      MEDIUM (score 77, MANUAL_REVIEW), HIGH (score 54, HOLD_REQUEST_ADDITIONAL_EVIDENCE) -- all
+      built only from the existing demo catalog fixtures, no new binary files added. Documented in
+      README.md's new "Demo" section
+- [x] Final evaluation re-run: development 14/14 and frozen-holdout 9/9 labeled scenario-tier
+      matches (both 100%, unchanged from Phase 2E-B/2F), zero false-auto-approvals, zero
+      false-high-risk cases in either split, manifest reported INTACT
+- [x] Backend tests: 335 passing (322 from Phase 1-2F, unchanged in behavior, + 13 new red-team
+      tests). 7 frontend tests passing, `tsc` clean, `vite build` succeeds. One end-to-end
+      analysis request (upload + all five signals + risk-assessment) measured at ~65ms locally --
+      no performance bottleneck for a demo, nothing optimized (nothing needed it)
+- [x] Documentation consistency pass across all six docs -- no remaining stale claims that
+      aggregation, economics, any signal, or the frozen holdout is missing, and no claim that Phase
+      2F is incomplete
+
+## Phase 3+ (future work, beyond this submission) — NOT STARTED
 
 - [ ] Merchant-calibrated economic parameters: replace `economics-v1`'s DEMO ASSUMPTION values
       (manual review cost, false-positive cost, per-tier avoidable-loss rates) with real merchant
@@ -319,9 +382,6 @@ phase progresses; don't let it drift from what's actually merged.
 - [ ] A final evaluation/reporting layer aggregating signal-level (Phase 2E-A), tier-level
       (Phase 2E-B), and economics-level (Phase 2F) results into one merchant-facing report, plus a
       rollup dashboard view (`ARCHITECTURE.md` §7's "exposure/impact widget")
-- [ ] Red-team / adversarial review of the full pipeline, integration QA across all five signals +
-      aggregation + economics, a security review pass, and demo-hardening ahead of any presentation
-      or submission
 - [ ] Expand the evaluation dataset (still just 26 hand-authored scenarios) with more cases once
       real usage patterns or additional hard negatives are identified — always adding to
       `DEVELOPMENT_CASES` first; any addition to `FROZEN_HOLDOUT_CASES` requires the deliberate
@@ -389,7 +449,7 @@ phase progresses; don't let it drift from what's actually merged.
   deterministic formula over explicitly-labeled DEMO ASSUMPTION parameters
 - A real merchant-calibrated cost/loss-rate dataset, historical refund-outcome validation, an
   advanced evaluation/analytics dashboard, and any additional ML signal — explicitly deferred to
-  Phase 2G per the Phase 2F task brief
+  Phase 3+ (Phase 2G, done, was a hardening/red-team pass only, adding no new features)
 
 ## Known limitations (see PROJECT_STATE.md for full detail)
 
