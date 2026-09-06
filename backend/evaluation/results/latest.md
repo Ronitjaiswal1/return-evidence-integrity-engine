@@ -1,6 +1,6 @@
 # Return Evidence Integrity Engine -- Evaluation Report
 
-Generated: 2026-09-05T20:02:22.478988+00:00
+Generated: 2026-09-06T04:06:35.129073+00:00
 Dataset version: `eval-v2`
 
 ## Methodology
@@ -276,7 +276,6 @@ Confusion matrix (expected label -> actual status counts):
 - 26 hand-authored scenarios (16 development + 10 frozen holdout) is enough to sanity-check each signal's designed behavior on the cases it was built for, not enough for a statistically powered precision/recall estimate -- every ratio below should be read alongside its N, not in isolation.
 - A signal's 'scenario match rate' or binary precision/recall measures agreement with THIS PROJECT'S OWN documented expected behavior, not agreement with any external or real-world label.
 - The demo product catalog's flat-color, hard-edge reference images are a documented false-positive trigger for the digital-evidence-integrity signal (see RISK_REGISTER.md DEI-2) -- cases whose evidence is catalog-derived leave that signal unscored (labeled UNLABELED / not counted toward its coverage) rather than being forced into a metric the fixture type cannot fairly support. One case (DEV-015) deliberately keeps a real expectation on a similarly-affected fixture specifically to surface this as an observed finding -- see that case's mismatch in the digital_evidence_integrity confusion matrix below.
-- This phase does not implement risk aggregation, an Evidence Integrity Score, or LOW/MEDIUM/HIGH tiering -- there is no combined-system metric to report, by design (see TODO.md Phase 2E-B).
 - The false-positive claim-value figures below are illustrative only, built from an assumed `claim_value_inr` per case, not an observed or validated financial figure.
 - The 'scenario decision performance' figures (Phase 2E-B) measure the risk aggregator's tier decision against this project's own pre-registered expected tier per scenario -- NOT fraud -detection accuracy. No real fraud-outcome dataset exists to validate against.
 - aggregation-v1's weights and thresholds were selected using development scenarios only (see evaluation/calibrate_aggregation.py); the frozen holdout's scenario decision performance below is a one-time, post-lock measurement, never fed back into weight/threshold selection.

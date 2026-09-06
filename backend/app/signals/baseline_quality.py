@@ -137,9 +137,10 @@ class BaselineEvidenceQualitySignal(BaseSignal):
             f"({resolution_note}). Sharpness estimate via Laplacian variance "
             f"({variance:.1f}) suggests the image {sharpness_note}. {exif_note}. "
             "This measures whether the photo is usable evidence at all -- it does "
-            "NOT check for AI generation/manipulation, evidence reuse, product/SKU "
-            "match, or consistency with the claimed damage. Those signals are not "
-            "yet implemented (see ARCHITECTURE.md, Phase 2+)."
+            "NOT by itself check for AI generation/manipulation, evidence reuse, "
+            "product/SKU match, or consistency with the claimed damage. Those are "
+            "separate signals (see the Evidence Integrity Score's per-signal "
+            "breakdown for this evidence)."
         )
 
         return SignalResult(

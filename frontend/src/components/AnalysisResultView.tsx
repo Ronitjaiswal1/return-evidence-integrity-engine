@@ -63,11 +63,10 @@ export default function AnalysisResultView({ report }: Props) {
     <div className="analysis-result" data-testid="analysis-result">
       <h4>Evidence Integrity Signals</h4>
       <div className="analysis-banner">
-        These are individual evidence-integrity signals shown separately. Neither signal, alone or
-        combined, is a fraud determination, and there is no combined risk score yet -- a future
-        risk aggregator will combine multiple signals into an overall assessment (see
-        ARCHITECTURE.md). A flagged signal means <strong>this requires a closer look</strong>, not
-        that the customer has done anything wrong.
+        These are the individual evidence-integrity signals shown separately, alongside the
+        combined Evidence Integrity Score above. Neither one signal nor the combined score is a
+        fraud determination. A flagged signal means <strong>this requires a closer look</strong>,
+        not that the customer has done anything wrong.
       </div>
       <ul className="signal-list">
         {report.signals.map((signal) => (

@@ -68,9 +68,6 @@ LIMITATIONS_STATEMENT = [
     "fixture type cannot fairly support. One case (DEV-015) deliberately keeps a real expectation "
     "on a similarly-affected fixture specifically to surface this as an observed finding -- see "
     "that case's mismatch in the digital_evidence_integrity confusion matrix below.",
-    "This phase does not implement risk aggregation, an Evidence Integrity Score, or "
-    "LOW/MEDIUM/HIGH tiering -- there is no combined-system metric to report, by design (see "
-    "TODO.md Phase 2E-B).",
     "The false-positive claim-value figures below are illustrative only, built from an assumed "
     "`claim_value_inr` per case, not an observed or validated financial figure.",
     "The 'scenario decision performance' figures (Phase 2E-B) measure the risk aggregator's tier "
