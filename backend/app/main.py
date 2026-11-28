@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.analysis import router as analysis_router
 from app.api.catalog import router as catalog_router
@@ -82,3 +84,8 @@ app.include_router(evidence_router)
 app.include_router(analysis_router)
 app.include_router(catalog_router)
 app.include_router(risk_assessment_router)
+
+# Single-container deployment: serve the built React app from the same
+# origin as the API. Mounted last so every /api route above takes precedence.
+if settings.frontend_dist_dir and Path(settings.frontend_dist_dir).is_dir():
+    app.mount("/", StaticFiles(directory=settings.frontend_dist_dir, html=True), name="frontend")

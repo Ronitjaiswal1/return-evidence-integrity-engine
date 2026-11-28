@@ -182,6 +182,11 @@ class Settings(BaseSettings):
 
     cors_origins: tuple[str, ...] = ("http://localhost:5173", "http://127.0.0.1:5173")
 
+    # When set to a built frontend directory (frontend/dist), the API also
+    # serves the React app at `/` -- used by the single-container deployment
+    # (see Dockerfile). Unset in local development, where Vite serves it.
+    frontend_dist_dir: str | None = None
+
 
 @lru_cache
 def get_settings() -> Settings:
