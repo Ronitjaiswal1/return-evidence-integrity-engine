@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ApiError, api } from "../api/client";
 import type { Claim, Product } from "../types";
 import ClaimForm from "./ClaimForm";
+import DemoScenarios from "./DemoScenarios";
 import ErrorBanner from "./ErrorBanner";
 import LoadingSpinner from "./LoadingSpinner";
 
@@ -34,6 +35,7 @@ export default function Dashboard({ onSelectClaim }: Props) {
   return (
     <section>
       <h2>Claims Dashboard</h2>
+      <DemoScenarios onCompleted={onSelectClaim} />
       <ClaimForm
         products={products}
         onCreated={(claim) => {
