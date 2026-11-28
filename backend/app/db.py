@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Iterator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import get_settings
@@ -36,6 +36,7 @@ def init_db() -> None:
     from app import models  # noqa: F401  (ensure models are registered on Base)
 
     Base.metadata.create_all(bind=engine)
+    _add_missing_columns()
 
     # Idempotent: only inserts demo catalog products that don't already
     # exist (see app.catalog.seed). Needs its own session since init_db()
@@ -48,6 +49,27 @@ def init_db() -> None:
         seed_demo_catalog(session, get_settings())
     finally:
         session.close()
+
+
+def _add_missing_columns() -> None:
+    """Additive upgrades for databases created before a column existed.
+
+    create_all() creates missing tables but never alters existing ones, so a
+    local app.db from an earlier build would lack newer nullable columns.
+    Each entry here is a nullable column added after the first release;
+    adding it is safe and idempotent. (A real migration tool -- Alembic --
+    is still the tracked follow-up in TODO.md.)
+    """
+    additive_columns = {"claims": {"workspace_id": "VARCHAR(64)"}}
+    inspector = inspect(engine)
+    with engine.begin() as conn:
+        for table, columns in additive_columns.items():
+            if not inspector.has_table(table):
+                continue
+            existing = {col["name"] for col in inspector.get_columns(table)}
+            for name, ddl_type in columns.items():
+                if name not in existing:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl_type}"))
 
 
 def get_db() -> Iterator[Session]:

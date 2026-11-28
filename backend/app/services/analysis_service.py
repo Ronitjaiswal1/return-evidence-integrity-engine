@@ -54,23 +54,34 @@ _PRECOMPUTED_SIGNALS: tuple[type[BaseSignal], ...] = (
 )
 
 
-def _fetch_prior_evidence(db: Session, current_evidence_id: str) -> list[PriorEvidenceRecord]:
-    """All previously indexed evidence except the evidence being analyzed now.
+def _fetch_prior_evidence(
+    db: Session, current_evidence_id: str, workspace_id: str | None = None
+) -> list[PriorEvidenceRecord]:
+    """All previously indexed evidence in the same workspace, except the
+    evidence being analyzed now.
 
-    Deliberately system-wide (not scoped to one claim) rather than one
-    merchant tenant -- Phase 1/2A has no merchant/tenant scoping yet (see
-    PROJECT_STATE.md) -- so that reuse across different claims, the
-    fraud-relevant case, is detected, not just reuse within a single claim's
-    own photos. The `matched_same_claim` flag in the signal's raw_signals
-    lets callers distinguish the two cases.
+    Deliberately workspace-wide (not scoped to one claim) so that reuse
+    across different claims, the fraud-relevant case, is detected, not just
+    reuse within a single claim's own photos. The `matched_same_claim` flag
+    in the signal's raw_signals lets callers distinguish the two cases.
+    `workspace_id=None` is the default shared workspace, which is every
+    claim created without an `X-Workspace-Id` header (see app.models.claim).
 
     Only non-sensitive comparison fields are selected -- no filenames, no
     stored_path, no customer data -- consistent with the "minimum necessary
     metadata" requirement for this signal.
     """
-    stmt = select(Evidence).where(
-        Evidence.id != current_evidence_id,
-        Evidence.perceptual_hash.is_not(None),
+    workspace_filter = (
+        Claim.workspace_id.is_(None) if workspace_id is None else Claim.workspace_id == workspace_id
+    )
+    stmt = (
+        select(Evidence)
+        .join(Claim, Evidence.claim_id == Claim.id)
+        .where(
+            Evidence.id != current_evidence_id,
+            Evidence.perceptual_hash.is_not(None),
+            workspace_filter,
+        )
     )
     rows = db.scalars(stmt).all()
     return [
@@ -153,7 +164,7 @@ def run_analysis(db: Session, claim: Claim, evidence: Evidence, settings: Settin
     own_hash = evidence.perceptual_hash or compute_phash(
         validated.pil_image, hash_size=settings.reuse_hash_size
     )
-    prior_evidence = _fetch_prior_evidence(db, evidence.id)
+    prior_evidence = _fetch_prior_evidence(db, evidence.id, claim.workspace_id)
     catalog_lookup = _lookup_catalog(db, claim.product_sku)
 
     base_context = EvidenceContext(

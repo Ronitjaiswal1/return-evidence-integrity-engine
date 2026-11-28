@@ -53,6 +53,13 @@ class Claim(Base):
     # fabricate an exposure figure; the aggregator reports exposure as
     # unavailable rather than guessing when this is None.
     claim_value_inr: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Optional isolation key (sent as the `X-Workspace-Id` header -- see
+    # app.api.deps.get_workspace_id). Claims in one workspace are listed, and
+    # compared for evidence reuse, only against claims in the same workspace;
+    # NULL is the default shared workspace, so callers that never send the
+    # header see exactly the pre-workspace behaviour. This is what lets one
+    # hosted demo serve many visitors without each seeing the others' uploads.
+    workspace_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     status: Mapped[ClaimStatus] = mapped_column(Enum(ClaimStatus), default=ClaimStatus.CREATED)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
