@@ -1,4 +1,6 @@
-# Return Evidence Integrity Engine
+# Technical details: signals, aggregation, economics and evaluation
+
+> Back to the [project README](../README.md). Design docs referenced below (`ARCHITECTURE.md`, `RISK_REGISTER.md`, ...) live in the repository root.
 
 A defensive merchant risk system for evaluating return/refund evidence. See `ARCHITECTURE.md` for
 the full design, `PROJECT_STATE.md` for the current build status, `IMPLEMENTATION_PLAN.md` for the
@@ -476,7 +478,7 @@ file-based routing actually becomes useful.
 
 ## Running tests
 
-Backend (335 tests: unit + API + evaluation + aggregation + economics + red-team):
+Backend (352 tests: unit + API + evaluation + aggregation + economics + red-team + workspace isolation):
 
 ```bash
 cd backend
@@ -484,7 +486,7 @@ source .venv/bin/activate
 pytest
 ```
 
-Frontend (7 tests: component + upload/analyze flow):
+Frontend (10 tests: component + upload/analyze flow + one-click demo scenarios):
 
 ```bash
 cd frontend
