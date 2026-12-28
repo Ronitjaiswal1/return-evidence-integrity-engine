@@ -2,12 +2,14 @@
 
 **Risk-scores the photo a customer sends with an e-commerce return claim, so merchants know which refunds to approve and which to look at closely.**
 
+**[▶ Live demo](https://ronitjaiswal1.github.io/return-evidence-integrity-engine/)**: runs fully in your browser. The real Python backend runs in a Web Worker via [Pyodide](https://pyodide.org), with no server and no sign-up. The first load takes about 30 s.
+
 [![CI](https://github.com/Ronitjaiswal1/return-evidence-integrity-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/Ronitjaiswal1/return-evidence-integrity-engine/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-362%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-366%20passing-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
 <p align="center">
@@ -48,7 +50,7 @@ avoidable loss, review cost and expected net savings.
 
 ## Try it
 
-The hosted demo has three one-click scenarios. Each runs the real pipeline (create claim → upload photo →
+The [live demo](https://ronitjaiswal1.github.io/return-evidence-integrity-engine/) has three one-click scenarios. Each runs the real pipeline (create claim → upload photo →
 five signals → aggregation → economics) on a demo catalog photo:
 
 | Scenario | Claim | Photo sent | Result |
@@ -57,8 +59,19 @@ five signals → aggregation → economics) on a demo catalog photo:
 | Blurry look-alike | Defective backpack, ₹1,800 | Small, low-res photo of similar headphones | **77/100 · MEDIUM · Manual review** |
 | Wrong product | Wrong shoe received, ₹5,000 | A coffee maker | **54/100 · HIGH · Hold, request more evidence** |
 
-Run the same scenario twice and the evidence-reuse signal catches the recycled photo. Every visitor gets
-an isolated workspace, so you never see anyone else's uploads.
+Run the same scenario twice and the evidence-reuse signal catches the recycled photo. In the live demo
+everything stays in your own browser tab, so you never see anyone else's uploads.
+
+### How the live demo runs without a server
+
+The GitHub Pages build (`VITE_RUNTIME=browser`) loads [Pyodide](https://pyodide.org) (CPython compiled to
+WebAssembly) in a Web Worker. It mounts the unmodified `backend/app` package and sends every API call to
+the real FastAPI app in-process ([`backend/app/browser_runtime.py`](backend/app/browser_runtime.py)). The
+same routes, signals, aggregator and economics code run as in Docker; only the transport changes, from
+HTTP to an in-memory ASGI call. Pyodide has no threads, so FastAPI's threadpool calls run inline. SQLite
+and uploaded files live in the worker's in-memory filesystem and are cleared when you close the tab.
+[`test_browser_runtime.py`](backend/tests/api/test_browser_runtime.py) checks in CI that the browser path
+gives exactly the same score, tier, action and economics as the HTTP API for all three scenarios.
 
 ## Engineering highlights
 
@@ -144,7 +157,12 @@ cd backend && python -m evaluation.run   # regenerate the evaluation report
 - Thresholds and economics parameters are documented engineering baselines, not values fitted to real
   merchant outcomes.
 - The integrity signal is classical forensics. It cannot detect a clean, fully AI-generated image.
-- The demo catalog is five generated product images. The hosted demo's storage resets when it restarts.
+- The demo catalog is five generated product images. The live demo keeps claims and reuse history only
+  for the open browser tab.
+- The live demo runs on Pyodide's builds of NumPy and Pillow, which are a few minor versions newer than
+  the ones pinned for the server (`backend/requirements.txt`). CI checks score parity in CPython with the
+  same code path. A headless-browser run of the three scenarios gave the same 82 / 77 / 54 as the
+  server.
 
 The full list is in [docs/TECHNICAL_DETAILS.md](docs/TECHNICAL_DETAILS.md#what-this-build-deliberately-does-not-do)
 and [RISK_REGISTER.md](RISK_REGISTER.md).
