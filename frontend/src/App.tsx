@@ -1,6 +1,8 @@
 import { useState } from "react";
 import ClaimDetail from "./components/ClaimDetail";
 import Dashboard from "./components/Dashboard";
+import BrowserRuntimeBanner from "./components/BrowserRuntimeBanner";
+import { IS_BROWSER_RUNTIME } from "./api/client";
 
 export default function App() {
   const [selectedClaimId, setSelectedClaimId] = useState<string | null>(null);
@@ -19,6 +21,7 @@ export default function App() {
           data is demo data.
         </p>
       </header>
+      {IS_BROWSER_RUNTIME && <BrowserRuntimeBanner />}
       <main>
         {selectedClaimId ? (
           <ClaimDetail

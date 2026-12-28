@@ -8,9 +8,18 @@ import type {
   RiskAssessment,
 } from "../types";
 
-const API_BASE_URL: string =
-  (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE_URL ??
-  "http://localhost:8000";
+const ENV = (import.meta as unknown as { env?: Record<string, string> }).env;
+
+const API_BASE_URL: string = ENV?.VITE_API_BASE_URL ?? "http://localhost:8000";
+
+// "server" (default: Docker / local dev, talks HTTP to FastAPI) or "browser"
+// (GitHub Pages live demo: the same Python backend runs in a Web Worker via
+// Pyodide, see ./browserRuntime.ts and backend/app/browser_runtime.py).
+export const IS_BROWSER_RUNTIME: boolean = ENV?.VITE_RUNTIME === "browser";
+
+// Browser runtime only: uploaded photos are shown from in-memory object URLs,
+// since there is no server to serve /evidence/{id}/file from.
+const browserEvidenceUrls = new Map<string, string>();
 
 // Each browser gets its own workspace on the server (sent as X-Workspace-Id),
 // so visitors to a shared hosted demo only see -- and are only compared for
@@ -62,6 +71,14 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
   headers.set("X-Workspace-Id", getWorkspaceId());
   let response: Response;
+  if (IS_BROWSER_RUNTIME) {
+    const { browserFetch } = await import("./browserRuntime");
+    try {
+      return await browserFetch(path, { ...init, headers });
+    } catch (err) {
+      throw new ApiError(0, "browser_runtime_error", `The in-browser engine failed: ${String(err)}`);
+    }
+  }
   try {
     response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers });
   } catch {
@@ -116,17 +133,23 @@ export const api = {
 
   getClaim: (claimId: string) => request<ClaimDetail>(`/api/claims/${claimId}`),
 
-  uploadEvidence: (claimId: string, file: File) => {
+  uploadEvidence: async (claimId: string, file: File) => {
     const form = new FormData();
     form.append("file", file);
-    return request<Evidence>(`/api/claims/${claimId}/evidence`, {
+    const evidence = await request<Evidence>(`/api/claims/${claimId}/evidence`, {
       method: "POST",
       body: form,
     });
+    if (IS_BROWSER_RUNTIME && evidence?.id) {
+      browserEvidenceUrls.set(evidence.id, URL.createObjectURL(file));
+    }
+    return evidence;
   },
 
   evidenceFileUrl: (claimId: string, evidenceId: string) =>
-    `${API_BASE_URL}/api/claims/${claimId}/evidence/${evidenceId}/file`,
+    IS_BROWSER_RUNTIME
+      ? (browserEvidenceUrls.get(evidenceId) ?? "")
+      : `${API_BASE_URL}/api/claims/${claimId}/evidence/${evidenceId}/file`,
 
   runAnalysis: (claimId: string, evidenceId: string) =>
     request<AnalysisReport>(`/api/claims/${claimId}/evidence/${evidenceId}/analysis`, {

@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "bundle:python": "python scripts/bundle_python.py",
+    "build:pages": "npm run bundle:python && tsc -b && vite build"
   },
   "dependencies": {
     "react": "^18.3.1",

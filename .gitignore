@@ -28,3 +28,6 @@ frontend/*.tsbuildinfo
 # Editor/OS cruft
 .DS_Store
 *.swp
+
+# Generated Pyodide bundle for the GitHub Pages demo (frontend/scripts/bundle_python.py)
+frontend/public/py/
